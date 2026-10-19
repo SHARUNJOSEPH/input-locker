@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.2.12] - 2026-10-19
+
+### Fixed
+- **Windows + L Workstation Lock**: Removed permanent `DisableLockWorkstation = 1` writes from Inno Setup installer and background helper startup that previously blocked Windows from locking (`Win + L` and lock screen) when the app was idle or closed.
+
+### Added
+- **C# / .NET Native Engine**: Added native high-performance C# engine in `dotnet/InputLocker` using direct Win32 P/Invoke (`WH_KEYBOARD_LL`, `WH_MOUSE_LL`, `ClipCursor`) with `asInvoker` manifest privilege—eliminating shell run requests and UAC prompts on other devices.
+- **Automated E2E Test Suite**: Added `InputLocker.Tests` xUnit automated test harness validating hook installation, cursor clipping, and state transitions.
+
 ## [0.2.11] - 2026-10-12
 
 ### Added

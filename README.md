@@ -13,17 +13,17 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.2.11/InputLocker-Setup-v0.2.11.exe">
-    <img src="https://img.shields.io/badge/⬇️%20Download-Input%20Locker%20v0.2.11%20(Setup%20.exe)-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download Input Locker v0.2.11 Setup" />
+  <a href="https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.2.12/InputLocker-Setup-v0.2.12.exe">
+    <img src="https://img.shields.io/badge/⬇️%20Download-Input%20Locker%20v0.2.12%20(Setup%20.exe)-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download Input Locker v0.2.12 Setup" />
   </a>
-  <a href="https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.2.11/InputLocker-v0.2.11-Windows-x64.zip">
-    <img src="https://img.shields.io/badge/📦%20Download-Portable%20Zip%20(v0.2.11)-1E293B?style=for-the-badge&logo=windows&logoColor=white" alt="Download Portable Zip v0.2.11" />
+  <a href="https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.2.12/InputLocker-v0.2.12-Windows-x64.zip">
+    <img src="https://img.shields.io/badge/📦%20Download-Portable%20Zip%20(v0.2.12)-1E293B?style=for-the-badge&logo=windows&logoColor=white" alt="Download Portable Zip v0.2.12" />
   </a>
   <a href="https://github.com/users/SHARUNJOSEPH/projects/3">
     <img src="https://img.shields.io/badge/🚀%20Roadmap-Releases%20%26%20Backlog-4F46E5?style=for-the-badge&logo=github&logoColor=white" alt="Roadmap & Releases" />
   </a>
   <a href="https://github.com/SHARUNJOSEPH/input-locker/releases">
-    <img src="https://img.shields.io/badge/🏷️%20All%20Releases-v0.2.11-312E81?style=for-the-badge&logo=github&logoColor=white" alt="All Releases" />
+    <img src="https://img.shields.io/badge/🏷️%20All%20Releases-v0.2.12-312E81?style=for-the-badge&logo=github&logoColor=white" alt="All Releases" />
   </a>
 </p>
 
@@ -58,13 +58,13 @@ A high-performance, zero-latency background utility engineered for Windows live 
 
 ---
 
-### 📦 Manual / Sideload Downloads (GitHub Releases — v0.2.11)
+### 📦 Manual / Sideload Downloads (GitHub Releases — v0.2.12)
 
 | Package | Format | Architecture | Download Link |
 | :--- | :---: | :---: | :--- |
-| **Input Locker Windows Installer** | Setup Wizard (.exe) | Windows 10 / 11 (64-bit) | [💿 **Download `InputLocker-Setup-v0.2.11.exe`**](https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.2.11/InputLocker-Setup-v0.2.11.exe) |
-| **Input Locker Portable Bundle** | `.zip` | Windows 10 / 11 (64-bit) | [📦 **Download `InputLocker-v0.2.11-Windows-x64.zip`**](https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.2.11/InputLocker-v0.2.11-Windows-x64.zip) |
-| **Input Locker Standalone Exe** | `.exe` | Windows 10 / 11 (64-bit) | [⚡ **Download `InputLocker.exe` (v0.2.11)**](https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.2.11/InputLocker.exe) |
+| **Input Locker Windows Installer** | Setup Wizard (.exe) | Windows 10 / 11 (64-bit) | [💿 **Download `InputLocker-Setup-v0.2.12.exe`**](https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.2.12/InputLocker-Setup-v0.2.12.exe) |
+| **Input Locker Portable Bundle** | `.zip` | Windows 10 / 11 (64-bit) | [📦 **Download `InputLocker-v0.2.12-Windows-x64.zip`**](https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.2.12/InputLocker-v0.2.12-Windows-x64.zip) |
+| **Input Locker Standalone Exe** | `.exe` | Windows 10 / 11 (64-bit) | [⚡ **Download `InputLocker.exe` (v0.2.12)**](https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.2.12/InputLocker.exe) |
 | **All Versions & Release Notes** | Web | Any Browser | [🏷️ **Browse All Releases**](https://github.com/SHARUNJOSEPH/input-locker/releases) |
 
 ### ⚡ Command-Line Install (`winget`)

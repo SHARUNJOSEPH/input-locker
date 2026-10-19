@@ -1,0 +1,28 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "InputLocker", "InputLocker\InputLocker.csproj", "{BA6990C1-ECC3-4481-9FA8-68BE838BA274}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "InputLocker.Tests", "InputLocker.Tests\InputLocker.Tests.csproj", "{86FBB7B9-FADC-4731-B7F8-11373DF13D81}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{BA6990C1-ECC3-4481-9FA8-68BE838BA274}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{BA6990C1-ECC3-4481-9FA8-68BE838BA274}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{BA6990C1-ECC3-4481-9FA8-68BE838BA274}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{BA6990C1-ECC3-4481-9FA8-68BE838BA274}.Release|Any CPU.Build.0 = Release|Any CPU
+		{86FBB7B9-FADC-4731-B7F8-11373DF13D81}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{86FBB7B9-FADC-4731-B7F8-11373DF13D81}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{86FBB7B9-FADC-4731-B7F8-11373DF13D81}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{86FBB7B9-FADC-4731-B7F8-11373DF13D81}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal
