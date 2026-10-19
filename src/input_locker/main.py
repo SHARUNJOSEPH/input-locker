@@ -226,8 +226,6 @@ def main(argv: Optional[List[str]] = None) -> int:
                     logger.debug("Could not persist touchpad_device_control=true: %s", exc)
             TouchpadGuard.device_control_enabled = want_device
             helper_ok = TouchpadGuard.ensure_elevated_helper()
-            if helper_ok:
-                TouchpadGuard.set_lock_workstation_policy(True)
             TouchpadGuard.warm_device_cache()
             TouchpadGuard.recover_if_stale()
             logger.info(

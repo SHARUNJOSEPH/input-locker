@@ -52,12 +52,7 @@ function Set-LockWorkstationPolicyBothHives {
     }
 }
 
-# Apply Win+L policy in both HKCU and HKLM at helper start so it takes effect immediately.
-try {
-    Set-LockWorkstationPolicyBothHives -Val 1
-} catch {
-    # Non-fatal — lock-time lockpolicy command will retry.
-}
+# Helper started; policy commands can be dispatched on demand via lockpolicy.
 
 while ($true) {
     if (Test-Path -LiteralPath $cmdPath) {

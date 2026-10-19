@@ -59,3 +59,10 @@ Thumbs.db
 # Logs
 *.log
 locker_log_repro.txt
+
+# .NET Build Output
+bin/
+obj/
+dotnet/**/bin/
+dotnet/**/obj/
+
