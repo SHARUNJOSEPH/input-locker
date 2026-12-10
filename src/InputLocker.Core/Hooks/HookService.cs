@@ -31,6 +31,7 @@ public interface IHookSink
 public sealed class HookService : IHookSink, IDisposable
 {
     private const int WM_QUIT = 0x0012;
+    private const int JoinTimeoutSeconds = 2;
 
     // A non-zero return from a low-level hook swallows the event; returning
     // CallNextHookEx's result lets it through to the next hook / target window.
@@ -38,9 +39,23 @@ public sealed class HookService : IHookSink, IDisposable
 
     private readonly object _gate = new();
 
-    // Virtual keys currently held, updated on the hook thread only. Low-level hooks report
-    // left/right-specific VKs (0xA2 / 0xA3, …) which is what HotkeyBinding.Matches expects.
+    // Held-input state is touched from both the hook thread and the IsSwallowing setter
+    // (UI thread), so guard it. The lock is held only for set copies/updates, never while
+    // raising callbacks, to avoid stalling the hook thread behind a host handler.
+    private readonly object _stateLock = new();
+
+    // Virtual keys currently held. Low-level hooks report left/right-specific VKs
+    // (0xA2 / 0xA3, …) which is what HotkeyBinding.Matches expects.
     private readonly HashSet<int> _activeKeys = new();
+
+    // Mouse buttons currently held, keyed by the WM_*BUTTONDOWN code that opened them.
+    private readonly HashSet<int> _activeButtons = new();
+
+    // Input that was physically held at the instant swallowing began. Its eventual key-up /
+    // button-up must be delivered even while swallowing, or the OS latches it (a stale Win
+    // key-down or held mouse button after unlock). Entries are consumed as they are released.
+    private HashSet<int> _heldAtLockKeys = new();
+    private HashSet<int> _heldAtLockButtons = new();
 
     private readonly NativeMethods.LowLevelProc _keyboardProc;
     private readonly NativeMethods.LowLevelProc _mouseProc;
@@ -79,10 +94,24 @@ public sealed class HookService : IHookSink, IDisposable
         get => _isSwallowing;
         set
         {
-            _isSwallowing = value;
-            // Any real state change ends the post-unlock pass-through window.
-            if (!value)
-                _suppressSwallow = false;
+            lock (_stateLock)
+            {
+                _isSwallowing = value;
+                if (value)
+                {
+                    // Latch the keys/buttons physically held right now so their eventual
+                    // key-up/button-up is passed through even though input is now swallowed.
+                    _heldAtLockKeys = SnapshotIds(_activeKeys);
+                    _heldAtLockButtons = SnapshotIds(_activeButtons);
+                }
+                else
+                {
+                    // Any real state change ends the post-unlock pass-through window.
+                    _suppressSwallow = false;
+                    _heldAtLockKeys.Clear();
+                    _heldAtLockButtons.Clear();
+                }
+            }
         }
     }
 
@@ -216,19 +245,40 @@ public sealed class HookService : IHookSink, IDisposable
     private void PostQuitAndJoin()
     {
         var thread = _thread;
-        if (thread is not null)
-        {
-            uint tid = _messageThreadId;
-            if (thread.IsAlive && tid != 0)
-                NativeMethods.PostThreadMessage(tid, WM_QUIT, IntPtr.Zero, IntPtr.Zero);
+        if (thread is null)
+            return;
 
-            thread.Join();
+        uint tid = _messageThreadId;
+
+        // Called from a hotkey handler running on the hook thread: joining ourselves would
+        // deadlock. Ask our own pump to quit; the loop exits and its finally unhooks once this
+        // callback returns.
+        if (Thread.CurrentThread == thread)
+        {
+            if (tid != 0)
+                NativeMethods.PostThreadMessage(tid, WM_QUIT, IntPtr.Zero, IntPtr.Zero);
+            return;
         }
+
+        if (thread.IsAlive && tid != 0)
+            NativeMethods.PostThreadMessage(tid, WM_QUIT, IntPtr.Zero, IntPtr.Zero);
+
+        // Bounded join: a host handler that synchronously blocks the hook thread (e.g.
+        // Dispatcher.Invoke) must not deadlock Uninstall. If it times out, leave state intact so
+        // a later Uninstall retries and the thread's own finally still unhooks when it next pumps.
+        if (!thread.Join(TimeSpan.FromSeconds(JoinTimeoutSeconds)) && thread.IsAlive)
+            return;
 
         _thread = null;
         _installed = false;
         _suppressSwallow = false;
-        _activeKeys.Clear();
+        lock (_stateLock)
+        {
+            _activeKeys.Clear();
+            _activeButtons.Clear();
+            _heldAtLockKeys.Clear();
+            _heldAtLockButtons.Clear();
+        }
         // Leave _isSwallowing untouched: lock state is owned by the caller, not install state.
     }
 
@@ -266,23 +316,31 @@ public sealed class HookService : IHookSink, IDisposable
 
     private IntPtr HandleKeyDown(int vk)
     {
-        // Auto-repeat: this key is already held, so re-reporting it must not fire a hotkey
-        // again (holding F11 would otherwise lock/unlock in a loop). Still honour swallowing.
-        if (!_activeKeys.Add(vk))
+        HashSet<int> active;
+        lock (_stateLock)
         {
-            return _isSwallowing && !_suppressSwallow
-                ? Swallow
-                : NativeMethods.CallNextHookEx(_keyboardHook, 0, IntPtr.Zero, IntPtr.Zero);
+            // Auto-repeat adds nothing; report it so a held key never re-fires a hotkey
+            // (holding F11 would otherwise lock/unlock in a loop).
+            bool isAutoRepeat = !_activeKeys.Add(vk);
+            if (isAutoRepeat)
+            {
+                return _isSwallowing && !_suppressSwallow
+                    ? Swallow
+                    : PassKeyboard();
+            }
+
+            // Evaluate hotkeys against a stable copy, outside the lock.
+            active = new HashSet<int>(_activeKeys);
         }
 
         // Post-unlock pass-through window: let the remaining keys of the sequence through
         // without evaluating hotkeys (prevents a second UnlockHotkeyPressed on auto-repeat).
         if (_suppressSwallow)
-            return NativeMethods.CallNextHookEx(_keyboardHook, 0, IntPtr.Zero, IntPtr.Zero);
+            return PassKeyboard();
 
         if (_isSwallowing)
         {
-            if (UnlockHotkey.Matches(vk, _activeKeys))
+            if (UnlockHotkey.Matches(vk, active))
             {
                 Raise(UnlockHotkeyPressed);
 
@@ -302,42 +360,80 @@ public sealed class HookService : IHookSink, IDisposable
         // Not swallowing: the lock hotkey (e.g. F11) has to fire so it can lock. Swallowing
         // itself begins only when the engine flips IsSwallowing, so the triggering sequence
         // is passed through (no stuck modifier).
-        if (!LockHotkey.Equals(default) && LockHotkey.Matches(vk, _activeKeys))
+        if (!LockHotkey.Equals(default) && LockHotkey.Matches(vk, active))
             Raise(LockHotkeyPressed);
 
-        return NativeMethods.CallNextHookEx(_keyboardHook, 0, IntPtr.Zero, IntPtr.Zero);
+        return PassKeyboard();
     }
 
     private IntPtr HandleKeyUp(int vk)
     {
-        _activeKeys.Remove(vk);
+        bool heldAtLock;
+        bool unlockHeld;
+        lock (_stateLock)
+        {
+            _activeKeys.Remove(vk);
+            heldAtLock = ReleaseHeldAtLock(_heldAtLockKeys, vk);
+            unlockHeld = AnyUnlockKeyHeldLocked();
+        }
 
         // During the pass-through window, let key-ups flow. Once no unlock-sequence key
         // remains held, close the window and resume normal swallowing.
         if (_suppressSwallow)
         {
-            if (!AnyUnlockKeyHeld())
+            if (!unlockHeld)
                 _suppressSwallow = false;
 
-            return NativeMethods.CallNextHookEx(_keyboardHook, 0, IntPtr.Zero, IntPtr.Zero);
+            return PassKeyboard();
         }
 
-        // Belt-and-braces: never swallow a key-up for the unlock key or one of its required
-        // modifiers, even if the pass-through window was not active.
-        if (_isSwallowing && IsUnlockBindingKey(vk))
-            return NativeMethods.CallNextHookEx(_keyboardHook, 0, IntPtr.Zero, IntPtr.Zero);
+        // A key that was down when locking started: its key-up must reach the OS or it latches.
+        if (heldAtLock)
+            return PassKeyboard();
 
-        return _isSwallowing
-            ? Swallow
-            : NativeMethods.CallNextHookEx(_keyboardHook, 0, IntPtr.Zero, IntPtr.Zero);
+        // Belt-and-braces: never swallow a Win key-up; a latched Win key is especially nasty.
+        if (vk is VK_LWIN or VK_RWIN)
+            return PassKeyboard();
+
+        // Never swallow a key-up for the unlock key or one of its required modifiers, even if
+        // the pass-through window was not active.
+        if (_isSwallowing && IsUnlockBindingKey(vk))
+            return PassKeyboard();
+
+        return _isSwallowing ? Swallow : PassKeyboard();
     }
 
     private IntPtr MouseProc(int nCode, IntPtr wParam, IntPtr lParam)
     {
         try
         {
-            if (nCode >= 0 && _isSwallowing && !_suppressSwallow)
-                return Swallow;
+            if (nCode >= 0)
+            {
+                int message = unchecked((int)(long)wParam);
+
+                if (IsButtonDown(message))
+                {
+                    lock (_stateLock)
+                        _activeButtons.Add(message);
+                }
+                else if (IsButtonUp(message))
+                {
+                    int id = ButtonIdOf(message);
+                    bool heldAtLock;
+                    lock (_stateLock)
+                    {
+                        _activeButtons.Remove(id);
+                        heldAtLock = ReleaseHeldAtLock(_heldAtLockButtons, id);
+                    }
+
+                    // Button was down when locking started: deliver its up or it latches.
+                    if (heldAtLock)
+                        return PassMouse(nCode, wParam, lParam);
+                }
+
+                if (_isSwallowing && !_suppressSwallow)
+                    return Swallow;
+            }
         }
         catch (Exception)
         {
@@ -349,7 +445,22 @@ public sealed class HookService : IHookSink, IDisposable
 
     // ---- Helpers ----------------------------------------------------------
 
-    private bool AnyUnlockKeyHeld()
+    /// <summary>Frozen copy of a held-input set (snapshot at lock time).</summary>
+    internal static HashSet<int> SnapshotIds(HashSet<int> source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        return new HashSet<int>(source);
+    }
+
+    /// <summary>True if <paramref name="id"/> was held when locking; consumes it from the snapshot.</summary>
+    internal static bool ReleaseHeldAtLock(HashSet<int> heldAtLock, int id)
+    {
+        ArgumentNullException.ThrowIfNull(heldAtLock);
+        return heldAtLock.Remove(id);
+    }
+
+    // Assumes _stateLock is held.
+    private bool AnyUnlockKeyHeldLocked()
     {
         foreach (int held in _activeKeys)
         {
@@ -374,6 +485,30 @@ public sealed class HookService : IHookSink, IDisposable
             _ => false,
         };
     }
+
+    private static bool IsButtonDown(int message) => message is
+        NativeMethods.WM_LBUTTONDOWN or NativeMethods.WM_RBUTTONDOWN or
+        NativeMethods.WM_MBUTTONDOWN or NativeMethods.WM_XBUTTONDOWN;
+
+    private static bool IsButtonUp(int message) => message is
+        NativeMethods.WM_LBUTTONUP or NativeMethods.WM_RBUTTONUP or
+        NativeMethods.WM_MBUTTONUP or NativeMethods.WM_XBUTTONUP;
+
+    /// <summary>Maps a button-up message to the id (button-down code) used to track it.</summary>
+    private static int ButtonIdOf(int upMessage) => upMessage switch
+    {
+        NativeMethods.WM_LBUTTONUP => NativeMethods.WM_LBUTTONDOWN,
+        NativeMethods.WM_RBUTTONUP => NativeMethods.WM_RBUTTONDOWN,
+        NativeMethods.WM_MBUTTONUP => NativeMethods.WM_MBUTTONDOWN,
+        NativeMethods.WM_XBUTTONUP => NativeMethods.WM_XBUTTONDOWN,
+        _ => upMessage,
+    };
+
+    private IntPtr PassKeyboard() =>
+        NativeMethods.CallNextHookEx(_keyboardHook, 0, IntPtr.Zero, IntPtr.Zero);
+
+    private IntPtr PassMouse(int nCode, IntPtr wParam, IntPtr lParam) =>
+        NativeMethods.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
 
     private static void Raise(Action? handler)
     {
