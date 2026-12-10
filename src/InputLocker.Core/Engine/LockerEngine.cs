@@ -74,7 +74,10 @@ public sealed class LockerEngine
         LockerState from;
         lock (_gate)
         {
-            if (_state is LockerState.Locked or LockerState.Locking)
+            // Only Unlocked may begin a lock. Locked/Locking are idempotent no-ops, and
+            // Unlocking already counts as locked (IsLocked) — locking during restore would be
+            // an out-of-spec Unlocking->Locking transition.
+            if (_state != LockerState.Unlocked)
                 return;
 
             from = _state;
@@ -96,21 +99,42 @@ public sealed class LockerEngine
             // Best-effort: without a disabled set there is simply nothing to re-enable.
         }
 
-        lock (_gate)
-            _disabledDevices = disabled;
-
-        Attempt(() => _hooks.IsSwallowing = true);
-
+        // Commit the swallow and the terminal transition atomically with the state check, so
+        // a concurrent ForceReset cannot interleave between "still Locking" and "swallowing
+        // on". If a reset intervened, we must undo the activation we already performed
+        // (cursor confined, touchpads disabled) or swallowing/cursor/devices would be left on
+        // while State reads Unlocked.
+        bool committed;
+        IReadOnlyList<string> toRestore;
         lock (_gate)
         {
-            // A concurrent ForceReset may have already returned to Unlocked; in that case
-            // do not claim the lock was established.
-            if (_state != LockerState.Locking)
-                return;
-
-            from = _state;
-            _state = LockerState.Locked;
+            if (_state == LockerState.Locking)
+            {
+                _disabledDevices = disabled;
+                Attempt(() => _hooks.IsSwallowing = true);
+                from = _state;
+                _state = LockerState.Locked;
+                committed = true;
+                toRestore = Array.Empty<string>();
+            }
+            else
+            {
+                committed = false;
+                toRestore = disabled;
+                _disabledDevices = Array.Empty<string>();
+            }
         }
+
+        if (!committed)
+        {
+            // A reset won the race. Re-run the restore trio for the work we did after it, so
+            // the physical state matches the Unlocked state it reported.
+            Attempt(() => _hooks.IsSwallowing = false);
+            Attempt(() => _devices.Enable(toRestore));
+            Attempt(_cursor.Release);
+            return;
+        }
+
         RaiseStateChanged(from, LockerState.Locked);
     }
 
