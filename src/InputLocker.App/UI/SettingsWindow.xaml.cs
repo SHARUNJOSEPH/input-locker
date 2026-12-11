@@ -37,12 +37,12 @@ namespace InputLocker.App.UI;
 /// </remarks>
 public partial class SettingsWindow : Window
 {
-    // A binding that HotkeyBinding.Matches can never satisfy: no real key reports VK 0xFE,
-    // and requiring all four modifiers means even a stray synthetic event cannot trigger it.
-    // Used to neutralise the live hotkeys while a field is capturing, so re-capturing the
-    // current lock hotkey cannot lock the app and close this window mid-capture.
-    private static readonly HotkeyBinding InertBinding =
-        new(0xFE, Ctrl: true, Alt: true, Shift: true, Win: true, Raw: "CaptureInProgress");
+    // A truly unmatchable binding: HotkeyBinding.Matches builds its combo set from Vk and the
+    // modifier flags, so default (Vk 0, no modifiers) makes the trigger-key membership test
+    // fail for every input. HookService also skips a default LockHotkey. Used to neutralise the
+    // live hotkeys while a field is capturing, so re-capturing the current lock hotkey cannot
+    // lock the app and close this window mid-capture.
+    private static readonly HotkeyBinding InertBinding = default;
 
     private readonly SettingsStore _store;
     private readonly AppSettings _settings;
@@ -156,9 +156,17 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>
-    /// Puts the real (staged-from-settings) hotkeys back on the hook service and clears the
-    /// capture flag. Idempotent: safe to call when no capture was active.
+    /// Puts the last-SAVED hotkeys back on the hook service and clears the capture flag.
+    /// Idempotent: safe to call when no capture was active, and safe when no combination was
+    /// ever captured.
     /// </summary>
+    /// <remarks>
+    /// Restoration reads only the persisted <see cref="AppSettings"/> values — never the field
+    /// text, which reflects the captured-but-unsaved combination. Otherwise Cancel / X / a
+    /// lock-driven close would install a binding that was never saved (e.g. capture F10 then
+    /// Cancel would lock with F10 for the rest of the session). Only the Save path assigns a
+    /// newly captured binding to <see cref="_hooks"/>.
+    /// </remarks>
     private void RestoreLiveHotkeys()
     {
         if (!_captureActive)
@@ -166,15 +174,22 @@ public partial class SettingsWindow : Window
 
         _captureActive = false;
 
-        // Restore from the last committed field values, parsed to canonical bindings. These are
-        // the values the fields hold, which is what a save would apply anyway.
-        _hooks.LockHotkey = ParseOrDefault(_lockCapture.Text, _settings.LockHotkey);
-        _hooks.UnlockHotkey = ParseOrDefault(_unlockCapture.Text, _settings.UnlockHotkey);
+        _hooks.LockHotkey = ParseOrDefault(_settings.LockHotkey, DefaultLockHotkey);
+        _hooks.UnlockHotkey = ParseOrDefault(_settings.UnlockHotkey, DefaultUnlockHotkey);
     }
 
+    // Mirrors App.ParseHotkey's fallbacks, so an invalid persisted string still yields a live,
+    // working hotkey rather than a dead default binding.
+    private const string DefaultLockHotkey = "F11";
+    private const string DefaultUnlockHotkey = "Ctrl+Alt+Shift+U";
+
+    /// <summary>
+    /// Parses <paramref name="text"/>, falling back to <paramref name="fallback"/> when it is
+    /// empty or invalid. Never returns <c>default</c> for a valid fallback.
+    /// </summary>
     private static HotkeyBinding ParseOrDefault(string text, string fallback)
     {
-        if (HotkeyBinding.TryParse(text, out HotkeyBinding binding))
+        if (HotkeyBinding.TryParse(text, out HotkeyBinding binding) && !binding.Equals(default))
             return binding;
 
         return HotkeyBinding.TryParse(fallback, out HotkeyBinding fallbackBinding)
