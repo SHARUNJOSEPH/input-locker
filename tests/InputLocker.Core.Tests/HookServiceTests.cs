@@ -45,4 +45,60 @@ public class HookServiceTests
         Assert.False(HookService.ReleaseHeldAtLock(snapshot, 0x5B));
         Assert.Empty(snapshot);
     }
+
+    [Fact]
+    public void DialogsOnly_Defaults_False()
+    {
+        using var svc = new HookService();
+        Assert.False(svc.DialogsOnly);
+    }
+
+    [Fact]
+    public void DialogsOnly_Is_Settable_Via_Interface()
+    {
+        using var svc = new HookService();
+        IHookSink sink = svc;
+        sink.DialogsOnly = true;
+        Assert.True(svc.DialogsOnly);
+        sink.DialogsOnly = false;
+        Assert.False(svc.DialogsOnly);
+    }
+
+    [Theory]
+    // swallowing, dialogsOnly, ownForeground -> pass through?
+    [InlineData(true, true, true, true)]     // prompt in front: pass
+    [InlineData(true, true, false, false)]   // prompt not in front: swallow
+    [InlineData(true, false, true, false)]   // dialogs-only off: ordinary swallow
+    [InlineData(true, false, false, false)]
+    [InlineData(false, true, true, false)]   // not swallowing: never through this path
+    [InlineData(false, false, true, false)]
+    public void ShouldPassToOwnForeground_Only_When_All_Conditions_Hold(
+        bool swallowing, bool dialogsOnly, bool ownForeground, bool expected)
+    {
+        Assert.Equal(
+            expected,
+            HookService.ShouldPassToOwnForeground(swallowing, dialogsOnly, ownForeground));
+    }
+
+    [Theory]
+    // Win alone is a switch trigger.
+    [InlineData(0x5B, new int[0], true)]      // LWin
+    [InlineData(0x5C, new int[0], true)]      // RWin
+    // Modifiers on their own are not shortcuts (their key-ups must not latch).
+    [InlineData(0xA2, new int[0], false)]     // LCtrl
+    [InlineData(0xA4, new int[] { 0x09 }, false)] // Alt held, LAlt key itself
+    // Alt+Tab, Ctrl+Tab, Alt+Esc, Ctrl+Esc, Alt+F4.
+    [InlineData(0x09, new int[] { 0xA4 }, true)]  // Tab with Alt
+    [InlineData(0x09, new int[] { 0xA2 }, true)]  // Tab with Ctrl
+    [InlineData(0x09, new int[0], false)]         // plain Tab (dialog focus navigation)
+    [InlineData(0x1B, new int[] { 0xA5 }, true)]  // Esc with Alt
+    [InlineData(0x1B, new int[] { 0xA3 }, true)]  // Esc with Ctrl
+    [InlineData(0x1B, new int[0], false)]         // plain Esc (cancel)
+    [InlineData(0x73, new int[] { 0xA4 }, true)]  // F4 with Alt
+    [InlineData(0x73, new int[0], false)]         // plain F4
+    public void IsSystemShortcut_Detects_Desktop_Switching_Keys(int vk, int[] held, bool expected)
+    {
+        var active = new HashSet<int>(held);
+        Assert.Equal(expected, HookService.IsSystemShortcut(vk, active));
+    }
 }

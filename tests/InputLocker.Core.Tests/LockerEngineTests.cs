@@ -6,12 +6,16 @@ public class LockerEngineTests
     private sealed class FakeHooks : IHookSink
     {
         public bool IsSwallowing { get; set; }
+        public bool DialogsOnly { get; set; }
     }
     private sealed class FakeCursor : ICursorGuard
     {
         public bool Confined { get; private set; }
         public int ReleaseCount { get; private set; }
+        public (int Left, int Top, int Right, int Bottom)? LastRect { get; private set; }
         public void Confine() => Confined = true;
+        public void ConfineToRect(int left, int top, int right, int bottom)
+            => LastRect = (left, top, right, bottom);
         public void Release() { Confined = false; ReleaseCount++; }
     }
     private sealed class FakeDevices : IDeviceControl
@@ -103,6 +107,8 @@ public class LockerEngineTests
     private sealed class ThrowingCursor : ICursorGuard
     {
         public void Confine() => throw new InvalidOperationException("confine failed");
+        public void ConfineToRect(int left, int top, int right, int bottom)
+            => throw new InvalidOperationException("confine-to-rect failed");
         public void Release() => throw new InvalidOperationException("release failed");
     }
 

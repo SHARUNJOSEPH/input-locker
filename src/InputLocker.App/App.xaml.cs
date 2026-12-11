@@ -174,17 +174,16 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        // The dialog has to be usable while locked: the hook would otherwise swallow every
-        // keystroke and the confined, hidden cursor could not reach the buttons. Input is
-        // released for the lifetime of the prompt only; the overlay stays up and the engine
-        // remains Locked, so cancelling restores the locked state exactly.
-        bool restoreInput = _engine.State == LockerState.Locked;
+        // Keep the desktop swallowed for the whole prompt: input reaches only our own
+        // foreground window (the dialog). Turning swallowing off — the previous approach —
+        // would let anyone Alt+Tab or click into the desktop and use it while State still read
+        // Locked. The cursor is confined to the dialog's rect (not released) so it stays
+        // clickable without exposing the rest of the screen.
         _passwordDialogOpen = true;
+        if (_hooks is not null)
+            _hooks.DialogsOnly = true;
         try
         {
-            _hooks.IsSwallowing = false;
-            _cursor.Release();
-
             // The overlay is topmost; leave it up and it can paint over the modal. Hide it for
             // the prompt and re-show it if the user cancels (a verified unlock hides it anyway).
             _overlay?.HideOverlay();
@@ -193,8 +192,24 @@ public partial class App : System.Windows.Application
             try
             {
                 var dialog = new PasswordDialog(_settings.PasswordHash, _settings.PasswordSalt);
+
+                // Confine the pointer to the dialog as soon as it is on screen. It is clamped
+                // again after ShowDialog returns in case the first placement reported zero size.
+                dialog.Placed += rect => _cursor?.ConfineToRect(
+                    (int)rect.Left, (int)rect.Top, (int)rect.Right, (int)rect.Bottom);
+
                 dialog.ShowDialog();
                 verified = dialog.Verified;
+
+                if (!verified)
+                {
+                    // Defensive: keep the pointer over the dialog rect even if Loaded never
+                    // fired (e.g. the window failed to place), so it cannot roam free.
+                    System.Windows.Point origin = dialog.PointToScreen(new System.Windows.Point(0, 0));
+                    System.Windows.Point far = dialog.PointToScreen(new System.Windows.Point(dialog.ActualWidth, dialog.ActualHeight));
+                    _cursor?.ConfineToRect(
+                        (int)origin.X, (int)origin.Y, (int)far.X, (int)far.Y);
+                }
             }
             catch (Exception)
             {
@@ -204,18 +219,22 @@ public partial class App : System.Windows.Application
 
             if (verified)
             {
+                // Unlock restores swallowing, devices and cursor itself.
                 _engine.Unlock();
             }
-            else if (restoreInput && _engine.State == LockerState.Locked)
+            else if (_engine.State == LockerState.Locked)
             {
-                // Cancel: recreate the locked state the engine still reports.
-                _hooks.IsSwallowing = true;
-                _cursor.Confine();
+                // Cancel / wrong password: back to the fully locked presentation. Swallowing
+                // was never turned off, so only the dialogs-only passthrough and the visible
+                // cursor need undoing.
+                _cursor?.Confine();
                 _overlay?.ShowLocked();
             }
         }
         finally
         {
+            if (_hooks is not null)
+                _hooks.DialogsOnly = false;
             _passwordDialogOpen = false;
         }
     }

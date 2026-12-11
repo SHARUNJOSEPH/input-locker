@@ -2,6 +2,7 @@ using System;
 using System.Windows;
 using System.Windows.Input;
 using InputLocker.Core.Settings;
+using Point = System.Windows.Point;
 
 namespace InputLocker.App.UI;
 
@@ -31,11 +32,28 @@ public partial class PasswordDialog : Window
         _salt = salt;
 
         InitializeComponent();
-        Loaded += (_, _) => PasswordInput.Focus();
+        Loaded += OnLoaded;
     }
+
+    /// <summary>
+    /// Raised once the dialog is placed on screen, with its bounds in physical screen pixels.
+    /// The caller confines the cursor to this rect so the prompt is clickable while the rest of
+    /// the desktop stays unavailable.
+    /// </summary>
+    public event Action<Rect>? Placed;
 
     /// <summary>True when the dialog closed with a verified password.</summary>
     public bool Verified { get; private set; }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        PasswordInput.Focus();
+
+        // PointToScreen yields physical pixels — the units ClipCursor expects.
+        Point topLeft = PointToScreen(new Point(0, 0));
+        Point bottomRight = PointToScreen(new Point(ActualWidth, ActualHeight));
+        Placed?.Invoke(new Rect(topLeft, bottomRight));
+    }
 
     private void OnVerifyClick(object sender, RoutedEventArgs e) => Verify();
 
