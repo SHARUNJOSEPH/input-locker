@@ -173,6 +173,22 @@ public readonly record struct HotkeyBinding(int Vk, bool Ctrl, bool Alt, bool Sh
     }
 
     /// <summary>
+    /// Parses <paramref name="text"/>, falling back to <paramref name="fallback"/> when it is
+    /// empty/whitespace or invalid. A corrupt persisted value therefore still yields a live,
+    /// working binding instead of the unmatchable <c>default</c>. Only an unparsable fallback
+    /// returns <c>default</c>.
+    /// </summary>
+    public static HotkeyBinding ParseOrDefault(string? text, string fallback)
+    {
+        if (!string.IsNullOrWhiteSpace(text) && TryParse(text, out HotkeyBinding parsed))
+            return parsed;
+
+        return TryParse(fallback, out HotkeyBinding fallbackBinding)
+            ? fallbackBinding
+            : default;
+    }
+
+    /// <summary>
     /// Check whether an incoming trigger key and the currently held keys satisfy this binding.
     /// Order-independent: triggers when <paramref name="triggerVk"/> is the base key or any of the
     /// required modifiers, provided all required keys are held and no extra modifiers are.

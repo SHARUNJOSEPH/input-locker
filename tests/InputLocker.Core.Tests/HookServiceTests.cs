@@ -46,6 +46,37 @@ public class HookServiceTests
         Assert.Empty(snapshot);
     }
 
+    [Theory]
+    [InlineData("F11", 0x7A, true)]           // base key of F11
+    [InlineData("F11", 0xA2, false)]          // modifier of F11 (none) — Ctrl is not base
+    [InlineData("Ctrl+Alt+Shift+U", 0x55, true)]  // base key U
+    [InlineData("Ctrl+Alt+Shift+U", 0xA2, false)] // modifier Ctrl has no hidden key-up
+    [InlineData("Ctrl+Alt+Shift", 0xA2, false)]   // modifiers-only: nothing hidden
+    public void IsLockHotkeyBaseKey_Only_Matches_The_Base_Key(
+        string hotkey, int vk, bool expected)
+    {
+        var binding = HotkeyBinding.Parse(hotkey);
+        Assert.Equal(expected, HookService.IsLockHotkeyBaseKey(vk, binding));
+    }
+
+    [Fact]
+    public void IsLockHotkeyBaseKey_Default_Binding_Matches_Nothing()
+    {
+        Assert.False(HookService.IsLockHotkeyBaseKey(0, default));
+        Assert.False(HookService.IsLockHotkeyBaseKey(0x7A, default));
+    }
+
+    [Theory]
+    [InlineData(0x7A, 0x7A, true)]   // matching key-up must be swallowed
+    [InlineData(0x7A, 0xA2, false)]  // a modifier key-up must pass through
+    [InlineData(0, 0x7A, false)]     // nothing pending
+    [InlineData(0, 0, false)]        // nothing pending, key 0
+    public void IsPendingLockKeyUp_Only_Matches_The_Swallowed_Key(
+        int pending, int vk, bool expected)
+    {
+        Assert.Equal(expected, HookService.IsPendingLockKeyUp(pending, vk));
+    }
+
     [Fact]
     public void DialogsOnly_Defaults_False()
     {

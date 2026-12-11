@@ -8,6 +8,12 @@ namespace InputLocker.Core.Settings;
 /// </summary>
 public sealed class AppSettings
 {
+    /// <summary>Default lock hotkey string (also the fallback for a corrupt persisted value).</summary>
+    public const string DefaultLockHotkey = "F11";
+
+    /// <summary>Default unlock hotkey string (also the fallback for a corrupt persisted value).</summary>
+    public const string DefaultUnlockHotkey = "Ctrl+Alt+Shift+U";
+
     /// <summary>Overlay alpha, 0-255. Default 120.</summary>
     public int Alpha { get; set; } = 120;
 
@@ -23,11 +29,11 @@ public sealed class AppSettings
     /// <summary>Launch automatically at login. Default false.</summary>
     public bool Autostart { get; set; }
 
-    /// <summary>Hotkey that locks the machine. Default "F11".</summary>
-    public string LockHotkey { get; set; } = "F11";
+    /// <summary>Hotkey that locks the machine. Default <see cref="DefaultLockHotkey"/>.</summary>
+    public string LockHotkey { get; set; } = DefaultLockHotkey;
 
-    /// <summary>Hotkey that unlocks the machine. Default "Ctrl+Alt+Shift+U".</summary>
-    public string UnlockHotkey { get; set; } = "Ctrl+Alt+Shift+U";
+    /// <summary>Hotkey that unlocks the machine. Default <see cref="DefaultUnlockHotkey"/>.</summary>
+    public string UnlockHotkey { get; set; } = DefaultUnlockHotkey;
 
     /// <summary>Base64-encoded PBKDF2 hash. Empty when no password is set.</summary>
     public string PasswordHash { get; set; } = "";

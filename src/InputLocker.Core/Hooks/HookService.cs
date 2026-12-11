@@ -9,8 +9,8 @@ using static InputLocker.Core.Hooks.HotkeyBinding;
 namespace InputLocker.Core.Hooks;
 
 /// <summary>
-/// Abstraction over the input hook so downstream components (from Task 5 onward) can toggle
-/// swallowing without depending on the concrete <see cref="HookService"/>.
+/// Abstraction over the input hook so downstream components (the engine and the UI host) can
+/// toggle swallowing without depending on the concrete <see cref="HookService"/>.
 /// </summary>
 public interface IHookSink
 {
@@ -91,6 +91,12 @@ public sealed class HookService : IHookSink, IDisposable
     // HandleKeyDown), so it needs no lock.
     private readonly EmergencyUnlockTapCounter _emergencyTaps = new();
 
+    // Base key of the lock hotkey whose key-down was just swallowed (0 when none). Its matching
+    // key-up must also be swallowed, so the lock key never reaches the focused application even
+    // before swallowing settles (the engine flips IsSwallowing on a dispatcher hop). Guarded by
+    // _stateLock: written on the hook thread, read there and in the IsSwallowing setter.
+    private int _pendingLockHotkeyKeyUp;
+
     public HookService()
     {
         // The OS invokes these from native code while the pump runs; keep them rooted for the
@@ -126,6 +132,11 @@ public sealed class HookService : IHookSink, IDisposable
                     _suppressSwallow = false;
                     _heldAtLockKeys.Clear();
                     _heldAtLockButtons.Clear();
+
+                    // A lock-hotkey key-down still awaiting its key-up belongs to the previous
+                    // lock cycle; a new session must not swallow an unrelated key-up that later
+                    // happens to reuse the same virtual-key code.
+                    _pendingLockHotkeyKeyUp = 0;
 
                     // A half-finished rapid-Esc run must not carry over to the next lock.
                     _emergencyTaps.Reset();
@@ -386,8 +397,12 @@ public sealed class HookService : IHookSink, IDisposable
 
             if (isAutoRepeat)
             {
+                // A held lock hotkey's auto-repeat key-downs are hidden too, so the focused app
+                // never sees the key at all (the first non-repeat key-down was swallowed).
                 if (!_isSwallowing)
-                    repeatResult = PassKeyboard();
+                    repeatResult = IsPendingLockKeyUp(_pendingLockHotkeyKeyUp, vk)
+                        ? Swallow
+                        : PassKeyboard();
 
                 // The system-shortcut filter runs before any pass decision: a held Win key (or
                 // Alt held into an auto-repeating Tab/Esc/F4) stays swallowed even inside the
@@ -450,10 +465,23 @@ public sealed class HookService : IHookSink, IDisposable
         }
 
         // Not swallowing: the lock hotkey (e.g. F11) has to fire so it can lock. Swallowing
-        // itself begins only when the engine flips IsSwallowing, so the triggering sequence
-        // is passed through (no stuck modifier).
-        if (!LockHotkey.Equals(default) && LockHotkey.Matches(vk, activeKeys))
+        // itself begins only when the engine flips IsSwallowing asynchronously, so without the
+        // explicit handling below the lock key would leak to the focused app — on a staging PC
+        // F11 could toggle a media player's fullscreen. Swallow only the base key's key-down
+        // (and, in HandleKeyUp, its matching key-up); modifier events still pass through so a
+        // held Ctrl/Alt/Shift cannot latch.
+        HotkeyBinding lockHotkey = LockHotkey;
+        if (!lockHotkey.Equals(default) && lockHotkey.Matches(vk, activeKeys))
+        {
             Raise(LockHotkeyPressed);
+
+            if (IsLockHotkeyBaseKey(vk, lockHotkey))
+            {
+                lock (_stateLock)
+                    _pendingLockHotkeyKeyUp = vk;
+                return Swallow;
+            }
+        }
 
         return PassKeyboard();
     }
@@ -462,12 +490,25 @@ public sealed class HookService : IHookSink, IDisposable
     {
         bool heldAtLock;
         bool unlockHeld;
+        bool swallowLockKeyUp;
         lock (_stateLock)
         {
             _activeKeys.Remove(vk);
             heldAtLock = ReleaseHeldAtLock(_heldAtLockKeys, vk);
+
+            // The lock hotkey's key-down was hidden from the focused app; hide its matching
+            // key-up too. This must win over heldAtLock: the lock key is normally still held
+            // when swallowing begins, so it is in the lock-time snapshot, yet its key-up must
+            // not reach the app either.
+            swallowLockKeyUp = IsPendingLockKeyUp(_pendingLockHotkeyKeyUp, vk);
+            if (swallowLockKeyUp)
+                _pendingLockHotkeyKeyUp = 0;
+
             unlockHeld = AnyUnlockKeyHeldLocked();
         }
+
+        if (swallowLockKeyUp)
+            return Swallow;
 
         // During the pass-through window, let key-ups flow. Once no unlock-sequence key
         // remains held, close the window and resume normal swallowing.
@@ -617,6 +658,22 @@ public sealed class HookService : IHookSink, IDisposable
         ArgumentNullException.ThrowIfNull(heldAtLock);
         return heldAtLock.Remove(id);
     }
+
+    /// <summary>
+    /// True when <paramref name="vk"/> is the base (non-modifier/asymmetric) key of the lock
+    /// hotkey — the only key whose key-down and key-up are hidden from the focused app.
+    /// Modifiers-only bindings (Vk 0) have no base key and nothing is hidden.
+    /// </summary>
+    internal static bool IsLockHotkeyBaseKey(int vk, HotkeyBinding lockHotkey)
+        => lockHotkey.Vk != 0 && vk == lockHotkey.Vk;
+
+    /// <summary>
+    /// True when <paramref name="vk"/> is the key whose key-down was swallowed for the lock
+    /// hotkey and whose key-up must therefore also be swallowed. Pure so the pair rule is
+    /// testable without a live hook.
+    /// </summary>
+    internal static bool IsPendingLockKeyUp(int pendingLockKey, int vk)
+        => pendingLockKey != 0 && pendingLockKey == vk;
 
     // Assumes _stateLock is held and _isSwallowing is true.
     private bool TrackEmergencyTapLocked(int vk)
