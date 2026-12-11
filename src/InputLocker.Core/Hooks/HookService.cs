@@ -16,6 +16,14 @@ public interface IHookSink
 {
     /// <summary>When true, the low-level hooks swallow keyboard and mouse input.</summary>
     bool IsSwallowing { get; set; }
+
+    /// <summary>
+    /// When true (and <see cref="IsSwallowing"/> is also true), input is passed through only
+    /// while the foreground window belongs to this process — enough to type into a password
+    /// dialog while every other window's input (including Win/Alt+Tab and clicks elsewhere)
+    /// stays swallowed. False restores ordinary swallowing.
+    /// </summary>
+    bool DialogsOnly { get; set; }
 }
 
 /// <summary>
@@ -68,6 +76,10 @@ public sealed class HookService : IHookSink, IDisposable
 
     private volatile bool _installed;
     private volatile bool _isSwallowing;
+    private volatile bool _dialogsOnly;
+
+    // Cached once: the process whose windows count as "ours" during a dialogs-only pass-through.
+    private static readonly int OurProcessId = Environment.ProcessId;
 
     // Set when the unlock hotkey fires: the remaining events of that key sequence are passed
     // through untouched (never swallowed) until the unlock combination is released. Without
@@ -113,6 +125,17 @@ public sealed class HookService : IHookSink, IDisposable
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// When true (with <see cref="IsSwallowing"/>), input passes through only while the
+    /// foreground window belongs to this process. Used to keep the password prompt usable
+    /// without unlocking the desktop.
+    /// </summary>
+    public bool DialogsOnly
+    {
+        get => _dialogsOnly;
+        set => _dialogsOnly = value;
     }
 
     /// <summary>Hotkey that locks (fires only while not swallowing), e.g. <c>F11</c>.</summary>
@@ -272,6 +295,7 @@ public sealed class HookService : IHookSink, IDisposable
         _thread = null;
         _installed = false;
         _suppressSwallow = false;
+        _dialogsOnly = false;
         lock (_stateLock)
         {
             _activeKeys.Clear();
@@ -324,9 +348,15 @@ public sealed class HookService : IHookSink, IDisposable
             bool isAutoRepeat = !_activeKeys.Add(vk);
             if (isAutoRepeat)
             {
-                return _isSwallowing && !_suppressSwallow
-                    ? Swallow
-                    : PassKeyboard();
+                if (!_isSwallowing || _suppressSwallow)
+                    return PassKeyboard();
+
+                // Dialogs-only: auto-repeat (e.g. holding Backspace in the password box) must
+                // reach our own foreground window too; system shortcuts stay swallowed.
+                if (_dialogsOnly && OwnProcessForeground())
+                    return IsSystemShortcut(vk, _activeKeys) ? Swallow : PassKeyboard();
+
+                return Swallow;
             }
 
             // Evaluate hotkeys against a stable copy, outside the lock.
@@ -337,6 +367,14 @@ public sealed class HookService : IHookSink, IDisposable
         // without evaluating hotkeys (prevents a second UnlockHotkeyPressed on auto-repeat).
         if (_suppressSwallow)
             return PassKeyboard();
+
+        // Dialogs-only pass-through: while a password prompt is up, our own foreground window
+        // gets input; everything else stays swallowed. Handled before the hotkey branch so a
+        // keystroke typed into the prompt can never fire the unlock hotkey again, and system
+        // switching shortcuts (Win, Alt+Tab/Esc, Ctrl+Esc, Alt+F4) stay swallowed even while
+        // the prompt is in front so the user cannot leave the prompt via the keyboard.
+        if (ShouldPassToOwnForeground(_isSwallowing, _dialogsOnly, OwnProcessForeground()))
+            return IsSystemShortcut(vk, active) ? Swallow : PassKeyboard();
 
         if (_isSwallowing)
         {
@@ -400,6 +438,10 @@ public sealed class HookService : IHookSink, IDisposable
         if (_isSwallowing && IsUnlockBindingKey(vk))
             return PassKeyboard();
 
+        // Dialogs-only pass-through (key-ups): the prompt must see its own key releases.
+        if (ShouldPassToOwnForeground(_isSwallowing, _dialogsOnly, OwnProcessForeground()))
+            return PassKeyboard();
+
         return _isSwallowing ? Swallow : PassKeyboard();
     }
 
@@ -432,7 +474,16 @@ public sealed class HookService : IHookSink, IDisposable
                 }
 
                 if (_isSwallowing && !_suppressSwallow)
+                {
+                    // Dialogs-only pass-through: clicks inside our own prompt reach it; clicks
+                    // anywhere else (and all movement) stay swallowed and cannot activate
+                    // another window.
+                    if (ShouldPassToOwnForeground(
+                            _isSwallowing, _dialogsOnly, OwnProcessForeground()))
+                        return PassMouse(nCode, wParam, lParam);
+
                     return Swallow;
+                }
             }
         }
         catch (Exception)
@@ -444,6 +495,60 @@ public sealed class HookService : IHookSink, IDisposable
     }
 
     // ---- Helpers ----------------------------------------------------------
+
+    /// <summary>
+    /// Pure decision for the dialogs-only pass-through: pass input to our own foreground
+    /// window only while swallowing and in dialogs-only mode. Extracted so the condition is
+    /// testable without a live hook or HWND.
+    /// </summary>
+    internal static bool ShouldPassToOwnForeground(bool swallowing, bool dialogsOnly, bool ownForeground)
+        => swallowing && dialogsOnly && ownForeground;
+
+    /// <summary>
+    /// True for keyboard shortcuts that switch away from or close the active window: the Win
+    /// key, Alt+Tab, Ctrl+Tab, Alt+Esc, Ctrl+Esc and Alt+F4. Used only in dialogs-only mode to
+    /// keep the desktop unreachable while the password prompt is foreground. Pure so it can be
+    /// tested without a live hook.
+    /// </summary>
+    internal static bool IsSystemShortcut(int vk, IReadOnlySet<int> activeKeys)
+    {
+        ArgumentNullException.ThrowIfNull(activeKeys);
+
+        if (vk is VK_LWIN or VK_RWIN or VK_CONTROL or VK_LCONTROL or VK_RCONTROL
+            or VK_MENU or VK_LMENU or VK_RMENU)
+        {
+            // Allow the modifier keys themselves (their key-ups must not latch); only the Win
+            // key is a switch trigger on its own.
+            return vk is VK_LWIN or VK_RWIN;
+        }
+
+        bool alt = activeKeys.Contains(VK_MENU) || activeKeys.Contains(VK_LMENU) || activeKeys.Contains(VK_RMENU);
+        bool ctrl = activeKeys.Contains(VK_CONTROL) || activeKeys.Contains(VK_LCONTROL) || activeKeys.Contains(VK_RCONTROL);
+
+        return vk switch
+        {
+            VK_TAB => alt || ctrl,
+            VK_ESCAPE => alt || ctrl,
+            VK_F4 => alt,
+            _ => false,
+        };
+    }
+
+    // Virtual-key codes used only by the system-shortcut filter above.
+    private const int VK_TAB = 0x09;
+    private const int VK_ESCAPE = 0x1B;
+    private const int VK_F4 = 0x73;
+
+    /// <summary>True when the active foreground window belongs to this process.</summary>
+    private static bool OwnProcessForeground()
+    {
+        IntPtr foreground = NativeMethods.GetForegroundWindow();
+        if (foreground == IntPtr.Zero)
+            return false;
+
+        NativeMethods.GetWindowThreadProcessId(foreground, out uint pid);
+        return pid == (uint)OurProcessId;
+    }
 
     /// <summary>Frozen copy of a held-input set (snapshot at lock time).</summary>
     internal static HashSet<int> SnapshotIds(HashSet<int> source)

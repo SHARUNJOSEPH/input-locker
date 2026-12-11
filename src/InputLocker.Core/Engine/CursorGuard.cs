@@ -28,8 +28,10 @@ public sealed class CursorGuard : ICursorGuard
             if (_confined)
                 return;
 
-            // 1. Remember where the cursor was so Release can put it back.
-            if (NativeMethods.GetCursorPos(out var position))
+            // 1. Remember where the cursor was so Release can put it back. Only on the first
+            //    confinement of a lock: a mid-lock ConfineToRect/Confine round-trip (password
+            //    prompt) must not overwrite the position saved before locking.
+            if (!_haveSavedPosition && NativeMethods.GetCursorPos(out var position))
             {
                 _savedPosition = position;
                 _haveSavedPosition = true;
@@ -49,6 +51,44 @@ public sealed class CursorGuard : ICursorGuard
             }
 
             _confined = true;
+        }
+    }
+
+    /// <summary>
+    /// Clips the cursor to <paramref name="rect"/> and shows it, warping to the rect center.
+    /// Unlike <see cref="Confine"/> the pointer stays visible and clickable within the rect.
+    /// </summary>
+    public void ConfineToRect(int left, int top, int right, int bottom)
+    {
+        // Normalize a possibly inverted rect so ClipCursor is never handed a negative area.
+        if (right < left)
+            (left, right) = (right, left);
+        if (bottom < top)
+            (top, bottom) = (bottom, top);
+
+        lock (_gate)
+        {
+            // Remember the pre-confinement position once, so Release restores it.
+            if (!_haveSavedPosition && NativeMethods.GetCursorPos(out var position))
+            {
+                _savedPosition = position;
+                _haveSavedPosition = true;
+            }
+
+            var clip = new NativeMethods.RECT(left, top, right, bottom);
+            NativeMethods.ClipCursor(ref clip);
+
+            // Show the pointer (counter >= 0) so it is visible inside the prompt.
+            while (NativeMethods.ShowCursor(true) < 0)
+            {
+            }
+
+            NativeMethods.SetCursorPos((left + right) / 2, (top + bottom) / 2);
+
+            // This is the "visible, rect-clipped" mode, not the locked "hidden" mode. Leave
+            // _confined false so a later Confine() (cancel path) re-hides and re-clips rather
+            // than short-circuiting because the flag still read true.
+            _confined = false;
         }
     }
 

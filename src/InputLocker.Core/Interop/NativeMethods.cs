@@ -202,6 +202,9 @@ internal static class NativeMethods
     [DllImport("user32.dll", SetLastError = true)]
     public static extern IntPtr GetForegroundWindow();
 
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
     // ---- Message pump -----------------------------------------------------
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
