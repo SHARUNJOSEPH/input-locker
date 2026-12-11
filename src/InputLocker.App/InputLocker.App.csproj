@@ -14,6 +14,11 @@
          they load by relative name (pack://application:,,,/InputLocker;component/Assets/…)
          with no content files to go missing beside the exe. -->
     <Version>1.0.0</Version>
+    <!-- WFAC010: the WinForms analyzer wants DPI declared via ApplicationHighDpiMode instead of
+         app.manifest. This is a WPF app (WinForms is only the tray icon), and WPF needs process
+         DPI awareness declared in the manifest before it starts so PointToScreen/ClipCursor agree.
+         Manifest declaration is therefore intentional; silence the WinForms-only suggestion. -->
+    <NoWarn>$(NoWarn);WFAC010</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\InputLocker.Core\InputLocker.Core.csproj" />

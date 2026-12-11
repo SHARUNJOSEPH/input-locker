@@ -87,6 +87,10 @@ public sealed class HookService : IHookSink, IDisposable
     // leaving a stuck modifier latched system-wide.
     private volatile bool _suppressSwallow;
 
+    // Emergency-escape tap timing. Owned solely by the hook thread (the only caller of
+    // HandleKeyDown), so it needs no lock.
+    private readonly EmergencyUnlockTapCounter _emergencyTaps = new();
+
     public HookService()
     {
         // The OS invokes these from native code while the pump runs; keep them rooted for the
@@ -122,6 +126,9 @@ public sealed class HookService : IHookSink, IDisposable
                     _suppressSwallow = false;
                     _heldAtLockKeys.Clear();
                     _heldAtLockButtons.Clear();
+
+                    // A half-finished rapid-Esc run must not carry over to the next lock.
+                    _emergencyTaps.Reset();
                 }
             }
         }
@@ -149,6 +156,25 @@ public sealed class HookService : IHookSink, IDisposable
 
     /// <summary>Raised from the hook thread when <see cref="UnlockHotkey"/> matches.</summary>
     public event Action? UnlockHotkeyPressed;
+
+    /// <summary>
+    /// Number of rapid consecutive Esc taps that raises <see cref="EmergencyUnlockPressed"/>
+    /// while swallowing. A value of 0 or less disables the sequence. Default 4.
+    /// </summary>
+    public int EmergencyUnlockTapCount { get; set; } = 4;
+
+    /// <summary>
+    /// Maximum gap (milliseconds) between consecutive Esc taps for them to count as one
+    /// sequence. A longer pause — or any other key press — restarts the count. Default 1500.
+    /// </summary>
+    public int EmergencyUnlockWindowMs { get; set; } = 1500;
+
+    /// <summary>
+    /// Raised from the hook thread when the rapid-Esc emergency sequence completes. Routed by
+    /// the host through the same password gate as the unlock hotkey, so it is a way to reach the
+    /// prompt — not an authentication bypass.
+    /// </summary>
+    public event Action? EmergencyUnlockPressed;
 
     /// <summary>
     /// Starts the STA message thread and installs both low-level hooks. Idempotent.
@@ -302,6 +328,7 @@ public sealed class HookService : IHookSink, IDisposable
             _activeButtons.Clear();
             _heldAtLockKeys.Clear();
             _heldAtLockButtons.Clear();
+            _emergencyTaps.Reset();
         }
         // Leave _isSwallowing untouched: lock state is owned by the caller, not install state.
     }
@@ -340,33 +367,60 @@ public sealed class HookService : IHookSink, IDisposable
 
     private IntPtr HandleKeyDown(int vk)
     {
-        HashSet<int> active;
+        HashSet<int>? active = null;
+        IntPtr? repeatResult = null;
+        bool emergency = false;
+
         lock (_stateLock)
         {
             // Auto-repeat adds nothing; report it so a held key never re-fires a hotkey
             // (holding F11 would otherwise lock/unlock in a loop).
             bool isAutoRepeat = !_activeKeys.Add(vk);
+
+            // Emergency escape: every Esc keydown while swallowing (auto-repeat included)
+            // advances the rapid-tap run; any other key restarts it. The event is raised outside
+            // the lock below. The post-unlock pass-through window is excluded: its whole point is
+            // to let the unlock sequence's events reach the OS, and counting Esc there could open
+            // the prompt only for a still-held Esc to close it again.
+            emergency = _isSwallowing && !_suppressSwallow && TrackEmergencyTapLocked(vk);
+
             if (isAutoRepeat)
             {
-                if (!_isSwallowing || _suppressSwallow)
-                    return PassKeyboard();
+                if (!_isSwallowing)
+                    repeatResult = PassKeyboard();
 
-                // Dialogs-only: auto-repeat (e.g. holding Backspace in the password box) must
-                // reach our own foreground window too; system shortcuts stay swallowed.
-                if (_dialogsOnly && OwnProcessForeground())
-                    return IsSystemShortcut(vk, _activeKeys) ? Swallow : PassKeyboard();
+                // The system-shortcut filter runs before any pass decision: a held Win key (or
+                // Alt held into an auto-repeating Tab/Esc/F4) stays swallowed even inside the
+                // post-unlock pass window or a dialogs-only prompt.
+                else if ((_suppressSwallow || (_dialogsOnly && OwnProcessForeground()))
+                         && !IsSystemShortcut(vk, _activeKeys))
+                    repeatResult = PassKeyboard();
 
-                return Swallow;
+                else
+                    repeatResult = Swallow;
             }
-
-            // Evaluate hotkeys against a stable copy, outside the lock.
-            active = new HashSet<int>(_activeKeys);
+            else
+            {
+                // Evaluate hotkeys against a stable copy, outside the lock.
+                active = new HashSet<int>(_activeKeys);
+            }
         }
+
+        if (emergency)
+            Raise(EmergencyUnlockPressed);
+
+        if (repeatResult.HasValue)
+            return repeatResult.Value;
+
+        // Only the non-auto-repeat path reaches here, and that path always builds the copy.
+        HashSet<int> activeKeys = active!;
 
         // Post-unlock pass-through window: let the remaining keys of the sequence through
         // without evaluating hotkeys (prevents a second UnlockHotkeyPressed on auto-repeat).
+        // The system-shortcut filter still runs first: switching keys must stay swallowed even
+        // inside this window, or a quick Alt+Tab/Esc right after unlocking could reach the OS.
         if (_suppressSwallow)
-            return PassKeyboard();
+            return IsSystemShortcut(vk, activeKeys) ? Swallow : PassKeyboard();
 
         // Dialogs-only pass-through: while a password prompt is up, our own foreground window
         // gets input; everything else stays swallowed. Handled before the hotkey branch so a
@@ -374,11 +428,11 @@ public sealed class HookService : IHookSink, IDisposable
         // switching shortcuts (Win, Alt+Tab/Esc, Ctrl+Esc, Alt+F4) stay swallowed even while
         // the prompt is in front so the user cannot leave the prompt via the keyboard.
         if (ShouldPassToOwnForeground(_isSwallowing, _dialogsOnly, OwnProcessForeground()))
-            return IsSystemShortcut(vk, active) ? Swallow : PassKeyboard();
+            return IsSystemShortcut(vk, activeKeys) ? Swallow : PassKeyboard();
 
         if (_isSwallowing)
         {
-            if (UnlockHotkey.Matches(vk, active))
+            if (UnlockHotkey.Matches(vk, activeKeys))
             {
                 Raise(UnlockHotkeyPressed);
 
@@ -398,7 +452,7 @@ public sealed class HookService : IHookSink, IDisposable
         // Not swallowing: the lock hotkey (e.g. F11) has to fire so it can lock. Swallowing
         // itself begins only when the engine flips IsSwallowing, so the triggering sequence
         // is passed through (no stuck modifier).
-        if (!LockHotkey.Equals(default) && LockHotkey.Matches(vk, active))
+        if (!LockHotkey.Equals(default) && LockHotkey.Matches(vk, activeKeys))
             Raise(LockHotkeyPressed);
 
         return PassKeyboard();
@@ -562,6 +616,20 @@ public sealed class HookService : IHookSink, IDisposable
     {
         ArgumentNullException.ThrowIfNull(heldAtLock);
         return heldAtLock.Remove(id);
+    }
+
+    // Assumes _stateLock is held and _isSwallowing is true.
+    private bool TrackEmergencyTapLocked(int vk)
+    {
+        if (vk == VK_ESCAPE)
+        {
+            return _emergencyTaps.RegisterTap(
+                Environment.TickCount64, EmergencyUnlockWindowMs, EmergencyUnlockTapCount);
+        }
+
+        // Any non-Esc key interrupts a rapid-Esc run.
+        _emergencyTaps.Reset();
+        return false;
     }
 
     // Assumes _stateLock is held.
