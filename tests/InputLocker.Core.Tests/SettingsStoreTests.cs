@@ -25,6 +25,19 @@ public class SettingsStoreTests
     }
 
     [Fact]
+    public void Explicit_Null_Password_Fields_Normalize_To_Empty()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+        File.WriteAllText(path, """{"PasswordHash":null,"PasswordSalt":null}""");
+
+        var loaded = new SettingsStore(path).Load();
+
+        Assert.Equal("", loaded.PasswordHash);
+        Assert.Equal("", loaded.PasswordSalt);
+        Assert.False(loaded.HasPassword);
+    }
+
+    [Fact]
     public void Saved_File_Contains_No_Plaintext_Password()
     {
         var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");

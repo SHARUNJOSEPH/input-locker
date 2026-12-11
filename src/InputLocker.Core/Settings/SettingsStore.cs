@@ -41,12 +41,27 @@ public sealed class SettingsStore
         {
             // File.ReadAllText throws for a missing file, which the catch below turns into defaults.
             string json = File.ReadAllText(_path);
-            return JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
+            AppSettings settings = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions)
+                ?? new AppSettings();
+            return Normalize(settings);
         }
         catch
         {
             return new AppSettings();
         }
+    }
+
+    /// <summary>
+    /// Normalizes values a hand-edited or partial JSON file can leave null. An explicit
+    /// <c>"PasswordHash": null</c> must not reach <see cref="PasswordHasher.Verify"/> (which
+    /// throws on null) or leave <see cref="AppSettings.HasPassword"/> misread, so both password
+    /// fields become empty strings — the same "no password set" state as a fresh file.
+    /// </summary>
+    private static AppSettings Normalize(AppSettings settings)
+    {
+        settings.PasswordHash ??= "";
+        settings.PasswordSalt ??= "";
+        return settings;
     }
 
     /// <summary>Write settings atomically: serialize to <c>path + ".tmp"</c>, then replace.</summary>

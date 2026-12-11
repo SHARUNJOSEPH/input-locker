@@ -14,6 +14,11 @@ namespace InputLocker.Core.Engine;
 /// </remarks>
 public sealed class CursorGuard : ICursorGuard
 {
+    // ShowCursor's counter is process-global and can be driven arbitrarily deep by other code in
+    // the process; the loops that normalize it must terminate. This cap is far beyond any real
+    // hide/show depth, so hitting it only means the counter was already pathological.
+    private const int MaxShowCursorIterations = 256;
+
     private readonly object _gate = new();
 
     private bool _confined;
@@ -45,9 +50,12 @@ public sealed class CursorGuard : ICursorGuard
             NativeMethods.ClipCursor(ref clip);
 
             // 4. Drive the display counter negative to hide the cursor. Loop until the
-            //    counter is < 0; each ShowCursor(false) decrements it by one.
-            while (NativeMethods.ShowCursor(false) >= 0)
+            //    counter is < 0; each ShowCursor(false) decrements it by one. Bounded so a
+            //    pathological counter can never hang the UI thread.
+            for (int i = 0; i < MaxShowCursorIterations; i++)
             {
+                if (NativeMethods.ShowCursor(false) < 0)
+                    break;
             }
 
             _confined = true;
@@ -78,9 +86,11 @@ public sealed class CursorGuard : ICursorGuard
             var clip = new NativeMethods.RECT(left, top, right, bottom);
             NativeMethods.ClipCursor(ref clip);
 
-            // Show the pointer (counter >= 0) so it is visible inside the prompt.
-            while (NativeMethods.ShowCursor(true) < 0)
+            // Show the pointer (counter >= 0) so it is visible inside the prompt. Bounded.
+            for (int i = 0; i < MaxShowCursorIterations; i++)
             {
+                if (NativeMethods.ShowCursor(true) >= 0)
+                    break;
             }
 
             NativeMethods.SetCursorPos((left + right) / 2, (top + bottom) / 2);
@@ -103,9 +113,11 @@ public sealed class CursorGuard : ICursorGuard
             // 1. Release the clip (NULL restores the desktop bounds).
             NativeMethods.ClipCursor(IntPtr.Zero);
 
-            // 2. Restore visibility unconditionally: loop until the counter is >= 0.
-            while (NativeMethods.ShowCursor(true) < 0)
+            // 2. Restore visibility unconditionally: loop until the counter is >= 0. Bounded.
+            for (int i = 0; i < MaxShowCursorIterations; i++)
             {
+                if (NativeMethods.ShowCursor(true) >= 0)
+                    break;
             }
 
             // 3. Return the cursor to where it was when confined.

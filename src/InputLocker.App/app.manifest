@@ -13,4 +13,14 @@
       <supportedOS Id="{1f676c76-80e1-4239-95bb-83d0f6d0da78}" />
     </application>
   </compatibility>
+  <!-- Declare per-monitor DPI awareness. Without this, PointToScreen (used to build the cursor
+       clip rect) and ClipCursor can disagree on a scaled or secondary monitor, producing a wrong
+       clip rect that lets clicks reach another window, a lock bypass. This asm.v3 application
+       element is separate from the compatibility.v1 one above. -->
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>
+    </windowsSettings>
+  </application>
 </assembly>

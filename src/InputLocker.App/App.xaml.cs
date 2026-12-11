@@ -153,6 +153,10 @@ public partial class App : System.Windows.Application
         _hooks.LockHotkeyPressed += () => Dispatch(() => _engine?.Lock());
         _hooks.UnlockHotkeyPressed += () => Dispatch(BeginUnlock);
 
+        // Rapid-Esc emergency escape: reaches the same password-gated prompt, so it is a way to
+        // get to the unlock dialog (e.g. if the hotkey is unusable), never an auth bypass.
+        _hooks.EmergencyUnlockPressed += () => Dispatch(BeginUnlock);
+
         _engine.StateChanged += OnStateChanged;
 
         _hooks.Install();
@@ -197,8 +201,12 @@ public partial class App : System.Windows.Application
         // Locked. The cursor is confined to the dialog's rect (not released) so it stays
         // clickable without exposing the rest of the screen.
         _passwordDialogOpen = true;
-        if (_hooks is not null)
-            _hooks.DialogsOnly = true;
+        bool dialogsOnlyOriginallyOn = _hooks.DialogsOnly;
+        _hooks.DialogsOnly = true;
+
+        // Set when the foreground fallback below had to pause swallowing; the finally block
+        // re-arms it if the prompt ended still locked.
+        bool swallowSuspended = false;
         try
         {
             // The overlay is topmost; leave it up and it can paint over the modal. Hide it for
@@ -212,8 +220,27 @@ public partial class App : System.Windows.Application
 
                 // Confine the pointer to the dialog as soon as it is on screen. It is clamped
                 // again after ShowDialog returns in case the first placement reported zero size.
-                dialog.Placed += rect => _cursor?.ConfineToRect(
-                    (int)rect.Left, (int)rect.Top, (int)rect.Right, (int)rect.Bottom);
+                dialog.Placed += rect =>
+                {
+                    _cursor?.ConfineToRect(
+                        (int)rect.Left, (int)rect.Top, (int)rect.Right, (int)rect.Bottom);
+
+                    // The dialogs-only pass-through only delivers input while our own window is
+                    // foreground. If the OS refused the dialog the foreground, the prompt would be
+                    // visible but untypable with every keystroke swallowed. Suspend swallowing for
+                    // the rest of the prompt so the user can type (clearing DialogsOnly alone would
+                    // not help: with IsSwallowing still set, everything is swallowed). The desktop
+                    // becomes usable too — a lesser evil than a permanently untypable prompt. The
+                    // finally block re-arms swallowing if the prompt ends still locked.
+                    if (!dialog.IsForeground)
+                    {
+                        System.Diagnostics.Debug.WriteLine(
+                            "InputLocker: password dialog did not take the foreground; " +
+                            "suspending input swallowing for this prompt.");
+                        _hooks.IsSwallowing = false;
+                        swallowSuspended = true;
+                    }
+                };
 
                 dialog.ShowDialog();
                 verified = dialog.Verified;
@@ -241,17 +268,23 @@ public partial class App : System.Windows.Application
             }
             else if (_engine.State == LockerState.Locked)
             {
-                // Cancel / wrong password: back to the fully locked presentation. Swallowing
-                // was never turned off, so only the dialogs-only passthrough and the visible
-                // cursor need undoing.
+                // Cancel / wrong password: back to the fully locked presentation. The engine's
+                // swallowing was never turned off, so only the dialogs-only passthrough and the
+                // visible cursor need undoing.
                 _cursor?.Confine();
                 _overlay?.ShowLocked();
             }
         }
         finally
         {
-            if (_hooks is not null)
-                _hooks.DialogsOnly = false;
+            // Restore the mode this prompt found: the normal path turns dialogs-only back off
+            // (it was off before), while a foreground fallback that suspended swallowing gets it
+            // re-armed here if the engine is still locked (a verified unlock already restored it).
+            _hooks.DialogsOnly = dialogsOnlyOriginallyOn;
+
+            if (swallowSuspended && _engine.State == LockerState.Locked)
+                _hooks.IsSwallowing = true;
+
             _passwordDialogOpen = false;
         }
     }
