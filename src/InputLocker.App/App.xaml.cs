@@ -1,5 +1,396 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Media;
+using System.Threading;
+using System.Windows;
+using InputLocker.App.Overlay;
+using InputLocker.App.UI;
+using InputLocker.Core.Engine;
+using InputLocker.Core.Hooks;
+using InputLocker.Core.Settings;
+
 namespace InputLocker.App;
 
+/// <summary>
+/// Elevate tray application host: owns the single-instance gate, settings, the input engine,
+/// the tray icon, the overlay and the password-gated unlock flow.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Shutdown is explicit (<see cref="Application.ShutdownMode"/> is
+/// <c>OnExplicitShutdown</c>) because there is no main window; the app lives in the tray and
+/// exits only from its menu. Startup with no UI is the norm (autostart passes
+/// <c>--minimized</c>, which is accepted and makes no difference to a tray-only shell, but
+/// is parsed so an unknown argument can never crash startup).
+/// </para>
+/// <para>
+/// Every hotkey callback arrives on the hook thread and is marshalled to the dispatcher.
+/// Fatal-exception paths and <see cref="OnExit"/> both run the same restore sequence —
+/// <see cref="LockerEngine.ForceReset"/> (cursor, devices, swallowing) then
+/// <see cref="HookService.Uninstall"/> — so no exit can leave input swallowed or the cursor
+/// hidden.
+/// </para>
+/// </remarks>
 public partial class App : System.Windows.Application
 {
+    private SettingsStore? _settingsStore;
+    private AppSettings? _settings;
+    private HookService? _hooks;
+    private IDeviceControl? _devices;
+    private CursorGuard? _cursor;
+    private LockerEngine? _engine;
+    private TrayIcon? _tray;
+    private OverlayWindow? _overlay;
+
+    private bool _passwordDialogOpen;
+
+    // Guards the one-shot teardown so the exception handlers and OnExit cannot both run it.
+    private int _cleanupStarted;
+
+    public App()
+    {
+        DispatcherUnhandledException += OnDispatcherUnhandledException;
+        AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
+    }
+
+    // ---- Startup ----------------------------------------------------------
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        // Unknown arguments are ignored on purpose (autostart passes "--minimized"; older
+        // shims may pass others). "Minimized" has no visible effect in a tray-only shell.
+        bool startMinimized = e.Args.Any(
+            a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
+
+        if (!SingleInstance.Acquire(OnSecondInstanceActivated))
+        {
+            // Another instance owns the mutex and has been signalled; do not start a second
+            // copy of the hooks, tray icon or overlay.
+            Shutdown();
+            return;
+        }
+
+        try
+        {
+            StartServices(startMinimized);
+        }
+        catch (Exception)
+        {
+            // Startup failure (e.g. hooks could not install): restore nothing, but do not
+            // leave a half-built tray app running.
+            SafeTeardown();
+            System.Windows.MessageBox.Show(
+                "Input Locker could not start. Check that it is running with administrator rights.",
+                "Input Locker",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+            Shutdown();
+            return;
+        }
+    }
+
+    /// <param name="startMinimized">
+    /// True when launched by autostart with <c>--minimized</c>. A tray-only shell shows no
+    /// window either way; the flag is accepted so autostart never trips over an argument, and
+    /// kept for a future Settings window to honor (Task 9).
+    /// </param>
+    private void StartServices(bool startMinimized)
+    {
+        _settingsStore = new SettingsStore(SettingsStore.DefaultPath());
+        _settings = _settingsStore.Load();
+
+        _hooks = new HookService();
+        _hooks.LockHotkey = ParseHotkey(_settings.LockHotkey, "F11");
+        _hooks.UnlockHotkey = ParseHotkey(_settings.UnlockHotkey, "Ctrl+Alt+Shift+U");
+
+        _cursor = new CursorGuard();
+
+        // With touchpad blocking disabled (or on a machine with no matching device) the
+        // engine still needs a device control; a no-op keeps Lock() from failing.
+        _devices = _settings.TouchpadsEnabled ? DeviceControl.Create() : new NullDeviceControl();
+
+        _engine = new LockerEngine(_hooks, _cursor, _devices);
+
+        // Construct the overlay before any lock can happen, then create its HWND once so the
+        // first real lock is immediate (no window-creation hitch behind the lock).
+        _overlay = new OverlayWindow
+        {
+            OverlayOpacity = Math.Clamp(_settings.Alpha / 255.0, 0.0, 1.0),
+        };
+        _overlay.SetUnlockHint(_settings.UnlockHotkey);
+        _overlay.Prewarm();
+
+        _tray = new TrayIcon(
+            onLock: () => _engine!.Lock(),
+            onUnlock: BeginUnlock,
+            onSettings: OpenSettings,
+            onRecover: Recover,
+            onExit: ExitApplication);
+
+        // Hotkey callbacks run on the hook thread; hop to the UI thread before any engine or
+        // window work. A disengaged dispatcher (shutdown in progress) is tolerated by
+        // BeginInvoke returning Aborted rather than throwing.
+        _hooks.LockHotkeyPressed += () => Dispatch(() => _engine?.Lock());
+        _hooks.UnlockHotkeyPressed += () => Dispatch(BeginUnlock);
+
+        _engine.StateChanged += OnStateChanged;
+
+        _hooks.Install();
+
+        // Autostart should land in the tray; a normal launch may open Settings, but this shell
+        // has no settings window yet (Task 9), so both paths just sit in the tray.
+        if (_settings.LockOnLaunch)
+        {
+            // Defer one turn so the dispatcher and tray are fully up before the first lock.
+            Dispatcher.BeginInvoke(
+                () => _engine?.Lock(),
+                System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        }
+    }
+
+    // ---- Lock / unlock flow ------------------------------------------------
+
+    /// <summary>
+    /// Password-gated unlock. When a password is configured the engine stays Locked until the
+    /// dialog returns a verified password; cancel or a wrong password restores the lock.
+    /// </summary>
+    private void BeginUnlock()
+    {
+        if (_engine is null || _settings is null || _hooks is null || _cursor is null)
+            return;
+
+        if (_engine.State != LockerState.Locked)
+            return;
+
+        if (_passwordDialogOpen)
+            return;
+
+        if (!_settings.HasPassword)
+        {
+            _engine.Unlock();
+            return;
+        }
+
+        // The dialog has to be usable while locked: the hook would otherwise swallow every
+        // keystroke and the confined, hidden cursor could not reach the buttons. Input is
+        // released for the lifetime of the prompt only; the overlay stays up and the engine
+        // remains Locked, so cancelling restores the locked state exactly.
+        bool restoreInput = _engine.State == LockerState.Locked;
+        _passwordDialogOpen = true;
+        try
+        {
+            _hooks.IsSwallowing = false;
+            _cursor.Release();
+
+            // The overlay is topmost; leave it up and it can paint over the modal. Hide it for
+            // the prompt and re-show it if the user cancels (a verified unlock hides it anyway).
+            _overlay?.HideOverlay();
+
+            bool verified = false;
+            try
+            {
+                var dialog = new PasswordDialog(_settings.PasswordHash, _settings.PasswordSalt);
+                dialog.ShowDialog();
+                verified = dialog.Verified;
+            }
+            catch (Exception)
+            {
+                // A dialog failure must fail closed (stay locked), never crash the lock.
+                verified = false;
+            }
+
+            if (verified)
+            {
+                _engine.Unlock();
+            }
+            else if (restoreInput && _engine.State == LockerState.Locked)
+            {
+                // Cancel: recreate the locked state the engine still reports.
+                _hooks.IsSwallowing = true;
+                _cursor.Confine();
+                _overlay?.ShowLocked();
+            }
+        }
+        finally
+        {
+            _passwordDialogOpen = false;
+        }
+    }
+
+    /// <summary>Tray "Recover": unconditional restore of cursor, devices and swallowing.</summary>
+    private void Recover()
+    {
+        _engine?.ForceReset();
+        _tray?.ShowBalloon("Input Locker", "Input restored.");
+    }
+
+    /// <summary>Tray "Settings". The window itself is added in Task 9.</summary>
+    private void OpenSettings()
+    {
+        _tray?.ShowBalloon("Input Locker", "Settings are not available in this build yet.");
+    }
+
+    /// <summary>Signalled by a second launch: surface the app as best this shell can.</summary>
+    private void OnSecondInstanceActivated()
+    {
+        _tray?.ShowBalloon("Input Locker", "Input Locker is already running in the tray.");
+    }
+
+    // ---- State-driven UI ---------------------------------------------------
+
+    private void OnStateChanged(LockerState from, LockerState to)
+    {
+        // The transition may have been initiated off the UI thread (ForceReset from an
+        // exception handler, a tray click's queued work, …): marshal UI updates.
+        if (Dispatcher.CheckAccess())
+            ApplyState(to);
+        else
+            Dispatcher.BeginInvoke(() => ApplyState(to));
+    }
+
+    private void ApplyState(LockerState state)
+    {
+        bool locked = state is LockerState.Locking or LockerState.Locked or LockerState.Unlocking;
+
+        if (_tray is not null)
+            _tray.SetLocked(locked);
+
+        if (_overlay is not null)
+        {
+            if (state == LockerState.Locked)
+                _overlay.ShowLocked();
+            else if (state == LockerState.Unlocked)
+                _overlay.HideOverlay();
+        }
+
+        PlayAudioCue(state);
+    }
+
+    private void PlayAudioCue(LockerState state)
+    {
+        if (_settings?.AudioFeedback != true)
+            return;
+
+        try
+        {
+            if (state == LockerState.Locked)
+                SystemSounds.Asterisk.Play();
+            else if (state == LockerState.Unlocked)
+                SystemSounds.Beep.Play();
+        }
+        catch (Exception)
+        {
+            // Audio is cosmetic; never let it break a transition.
+        }
+    }
+
+    // ---- Exit / failure safety --------------------------------------------
+
+    private void ExitApplication() => Shutdown();
+
+    protected override void OnExit(System.Windows.ExitEventArgs e)
+    {
+        SafeTeardown();
+        SingleInstance.Dispose();
+        base.OnExit(e);
+    }
+
+    /// <summary>
+    /// Restores system state then tears everything down. Idempotent and exception-safe:
+    /// called from <see cref="OnExit"/> and from the fatal-exception handlers.
+    /// </summary>
+    private void SafeTeardown()
+    {
+        if (Interlocked.Exchange(ref _cleanupStarted, 1) != 0)
+            return;
+
+        // 1. Unlock-side restore first: never leave input swallowed or the cursor hidden.
+        try
+        {
+            _engine?.ForceReset();
+        }
+        catch (Exception)
+        {
+            // Continue to the hook teardown regardless.
+        }
+
+        // 2. Remove the hooks. Uninstall may return with the hook thread still alive on its
+        //    2-second timeout (a blocked hook callback); the OS drops the hooks when the
+        //    process exits, so no synchronous-teardown assumption is made here.
+        try
+        {
+            _hooks?.Uninstall();
+        }
+        catch (Exception)
+        {
+        }
+
+        // 3. Cosmetic teardown last.
+        try
+        {
+            _tray?.Dispose();
+        }
+        catch (Exception)
+        {
+        }
+
+        _tray = null;
+        _overlay = null;
+    }
+
+    private void OnDispatcherUnhandledException(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
+    {
+        // Restore input before the runtime tears the process down. Not marking Handled: the
+        // state is unknown after a UI exception, so terminate rather than continue half-live.
+        SafeTeardown();
+    }
+
+    private void OnDomainUnhandledException(object sender, System.UnhandledExceptionEventArgs e)
+    {
+        // The process is going down; best-effort restore so the desktop is usable at once
+        // rather than waiting for the OS to drop the hooks.
+        SafeTeardown();
+    }
+
+    // ---- Helpers -----------------------------------------------------------
+
+    /// <summary>Queues <paramref name="action"/> on the UI thread; tolerates shutdown.</summary>
+    private void Dispatch(Action action)
+    {
+        System.Windows.Threading.Dispatcher? dispatcher = Dispatcher;
+        if (dispatcher is null || dispatcher.HasShutdownStarted)
+            return;
+
+        try
+        {
+            dispatcher.BeginInvoke(action);
+        }
+        catch (InvalidOperationException)
+        {
+            // Dispatcher shutting down between the check and the call.
+        }
+    }
+
+    private static HotkeyBinding ParseHotkey(string? text, string fallback)
+    {
+        if (!string.IsNullOrWhiteSpace(text) && HotkeyBinding.TryParse(text, out HotkeyBinding parsed))
+            return parsed;
+
+        return HotkeyBinding.TryParse(fallback, out HotkeyBinding fallbackBinding)
+            ? fallbackBinding
+            : default;
+    }
+
+    /// <summary>Device control used when touchpad blocking is disabled: nothing to do.</summary>
+    private sealed class NullDeviceControl : IDeviceControl
+    {
+        public IReadOnlyList<string> DisableTouchpads() => Array.Empty<string>();
+
+        public void Enable(IReadOnlyList<string> instanceIds)
+        {
+        }
+    }
 }

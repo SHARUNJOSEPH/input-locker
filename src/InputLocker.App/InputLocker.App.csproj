@@ -9,9 +9,18 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>InputLocker</AssemblyName>
     <RootNamespace>InputLocker.App</RootNamespace>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <!-- The tray icons are PNGs and the app icon is an .ico; both ship as WPF resources so
+         they load by relative name (pack://application:,,,/InputLocker;component/Assets/…)
+         with no content files to go missing beside the exe. -->
     <Version>1.0.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\InputLocker.Core\InputLocker.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="Assets\tray_locked.png" />
+    <Resource Include="Assets\tray_unlocked.png" />
+    <Resource Include="Assets\app.ico" />
   </ItemGroup>
 </Project>
