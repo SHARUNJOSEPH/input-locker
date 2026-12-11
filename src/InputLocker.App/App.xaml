@@ -1,4 +1,8 @@
 <Application x:Class="InputLocker.App.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             ShutdownMode="OnExplicitShutdown">
+    <!-- No StartupUri: the app lives in the tray. Windows are created in code (overlay,
+         password dialog) and the app only exits via the tray menu, a second-instance
+         hand-off, or a fatal exception. -->
 </Application>
