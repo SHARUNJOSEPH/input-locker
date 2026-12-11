@@ -37,7 +37,6 @@ public partial class App : System.Windows.Application
     private SettingsStore? _settingsStore;
     private AppSettings? _settings;
     private HookService? _hooks;
-    private IDeviceControl? _devices;
     private ToggleableDeviceControl? _togglableDevices;
     private CursorGuard? _cursor;
     private LockerEngine? _engine;
@@ -81,13 +80,16 @@ public partial class App : System.Windows.Application
         {
             StartServices(startMinimized);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // Startup failure (e.g. hooks could not install): restore nothing, but do not
-            // leave a half-built tray app running.
+            // Startup failure: most often the hooks could not install (elevation), but it can
+            // also be a settings/IO failure. Surface the actual message so the cause is
+            // diagnosable rather than always blamed on administrator rights.
             SafeTeardown();
             System.Windows.MessageBox.Show(
-                "Input Locker could not start. Check that it is running with administrator rights.",
+                "Input Locker could not start." + Environment.NewLine + Environment.NewLine
+                    + ex.Message + Environment.NewLine + Environment.NewLine
+                    + "If this is an access error, check that it is running with administrator rights.",
                 "Input Locker",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
@@ -96,19 +98,16 @@ public partial class App : System.Windows.Application
         }
     }
 
-    /// <param name="startMinimized">
-    /// True when launched by autostart with <c>--minimized</c>. A tray-only shell shows no
-    /// window either way; the flag is accepted so autostart never trips over an argument, and
-    /// kept for a future Settings window to honor (Task 9).
-    /// </param>
+    /// <param name="startMinimized">Retained for autostart (<c>--minimized</c>): the tray-only
+    /// shell shows no window either way.</param>
     private void StartServices(bool startMinimized)
     {
         _settingsStore = new SettingsStore(SettingsStore.DefaultPath());
         _settings = _settingsStore.Load();
 
         _hooks = new HookService();
-        _hooks.LockHotkey = ParseHotkey(_settings.LockHotkey, "F11");
-        _hooks.UnlockHotkey = ParseHotkey(_settings.UnlockHotkey, "Ctrl+Alt+Shift+U");
+        _hooks.LockHotkey = HotkeyBinding.ParseOrDefault(_settings.LockHotkey, AppSettings.DefaultLockHotkey);
+        _hooks.UnlockHotkey = HotkeyBinding.ParseOrDefault(_settings.UnlockHotkey, AppSettings.DefaultUnlockHotkey);
 
         _cursor = new CursorGuard();
 
@@ -126,10 +125,10 @@ public partial class App : System.Windows.Application
             innerDevices = new NullDeviceControl();
         }
 
-        _togglableDevices = new ToggleableDeviceControl(innerDevices, _settings.TouchpadsEnabled);
-        _devices = _togglableDevices;
+        var devices = new ToggleableDeviceControl(innerDevices, _settings.TouchpadsEnabled);
+        _togglableDevices = devices;
 
-        _engine = new LockerEngine(_hooks, _cursor, _devices);
+        _engine = new LockerEngine(_hooks, _cursor, devices);
 
         // Construct the overlay before any lock can happen, then create its HWND once so the
         // first real lock is immediate (no window-creation hitch behind the lock).
@@ -161,8 +160,8 @@ public partial class App : System.Windows.Application
 
         _hooks.Install();
 
-        // Autostart should land in the tray; a normal launch may open Settings, but this shell
-        // has no settings window yet (Task 9), so both paths just sit in the tray.
+        // Autostart should land in the tray; a normal launch also stays in the tray (Settings is
+        // opened on demand from the tray menu or a second launch).
         if (_settings.LockOnLaunch)
         {
             // Defer one turn so the dispatcher and tray are fully up before the first lock.
@@ -520,16 +519,6 @@ public partial class App : System.Windows.Application
         {
             // Dispatcher shutting down between the check and the call.
         }
-    }
-
-    private static HotkeyBinding ParseHotkey(string? text, string fallback)
-    {
-        if (!string.IsNullOrWhiteSpace(text) && HotkeyBinding.TryParse(text, out HotkeyBinding parsed))
-            return parsed;
-
-        return HotkeyBinding.TryParse(fallback, out HotkeyBinding fallbackBinding)
-            ? fallbackBinding
-            : default;
     }
 
     /// <summary>Device control used when touchpad blocking is disabled: nothing to do.</summary>

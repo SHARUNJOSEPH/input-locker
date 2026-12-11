@@ -24,7 +24,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
 The script publishes to `dist\` and fails if the publish fails, if `dist\InputLocker.exe`
 is missing, if any **other** `.exe` exists in `dist`, or if the built exe is not a GUI
-subsystem image. On success it prints the exe size in MB.
+subsystem image. Debug symbols are suppressed, so `dist\` holds exactly one file — the exe.
+On success it prints the exe size in MB and the file count.
 
 Optional version stamp:
 
@@ -85,13 +86,19 @@ Settings persist at:
 
 Writes are atomic (temp file + replace); a corrupt file falls back to defaults.
 
+**Autostart:** enabling **Launch at login** registers the exe in your own `HKCU`
+`Run` key. Because the exe carries a `requireAdministrator` manifest, Windows
+elevates it through UAC, so **enabling autostart means a UAC prompt at each
+sign-in**. The app then starts minimized in the tray.
+
 ## Known limitations
 
-- **Win+L may still open the Windows secure desktop** even with
-  `DisableLockWorkstation = 1` set and verified. On current Windows 11 builds the policy
-  is often **ignored for Win+L until the next interactive sign-in**. Treat Win+L like
-  Ctrl+Alt+Del: use a key cover / operator discipline, and use tray **Recover** if the
-  cursor or touchpad feels wrong after returning to the desktop.
+- **v1 does not modify any lock-workstation policy.** It performs no registry
+  writes for Win+L and leaves `DisableLockWorkstation` untouched. `Win+L` is handled
+  entirely by Windows: it switches to the **secure desktop**, which a user-mode
+  application cannot intercept. Treat Win+L like `Ctrl+Alt+Del` — use a physical key
+  cover / operator discipline — and use tray **Recover** if the cursor or touchpad
+  feels wrong after returning to your desktop.
 - There is **no guaranteed defense** against `Ctrl+Alt+Del` or `Win+L` on modern Windows:
   those paths are owned by the OS, and a user-mode locker cannot reliably block them.
   This is a staging/isolation tool, not a Windows session-lock replacement.

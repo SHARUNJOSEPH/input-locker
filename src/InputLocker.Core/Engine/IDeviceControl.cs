@@ -2,7 +2,7 @@ namespace InputLocker.Core.Engine;
 
 /// <summary>
 /// Abstraction over touchpad device enable/disable so the state machine can be
-/// unit-tested with a fake. The production implementation is added in Task 6.
+/// unit-tested with a fake. The production implementation is <c>DeviceControl</c>.
 /// </summary>
 public interface IDeviceControl
 {

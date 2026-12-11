@@ -66,8 +66,8 @@ public sealed class LockerEngine
     public event Action<LockerState, LockerState>? StateChanged;
 
     /// <summary>
-    /// Locks input. Idempotent: a no-op when already <see cref="LockerState.Locked"/> or
-    /// <see cref="LockerState.Locking"/>.
+    /// Locks input. Idempotent: a no-op unless the engine is currently
+    /// <see cref="LockerState.Unlocked"/> (so calls while Locked, Locking or Unlocking do nothing).
     /// </summary>
     public void Lock()
     {

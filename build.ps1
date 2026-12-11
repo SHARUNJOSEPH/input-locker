@@ -58,6 +58,9 @@ $publishArgs = @(
     "--self-contained", "true",
     "-p:PublishSingleFile=true",
     "-p:IncludeNativeLibrariesForSelfExtract=true",
+    # No debug symbols in the shipped folder: produces exactly one file (the exe).
+    "-p:DebugType=None",
+    "-p:DebugSymbols=false",
     "--nologo",
     "-o", $distDir
 )
@@ -131,11 +134,12 @@ catch {
 
 # --- Result -----------------------------------------------------------------
 $sizeMb = [math]::Round((Get-Item -LiteralPath $targetExe).Length / 1MB, 2)
+$fileCount = @(Get-ChildItem -LiteralPath $distDir -File -Recurse).Count
 
 Write-Host ""
 Write-Host "== Build succeeded =="
 Write-Host ("  {0}" -f $targetExe)
 Write-Host ("  Size:            {0} MB" -f $sizeMb)
 Write-Host ("  PE subsystem:    {0} (no console)" -f $subsystemName)
-Write-Host ("  Files in dist:   {0} exe" -f $exes.Count)
+Write-Host ("  Files in dist:   {0} exe, {1} file(s) total" -f $exes.Count, $fileCount)
 exit 0

@@ -7,7 +7,7 @@ on:
 
 jobs:
   build-windows:
-    name: Build Standalone Windows Executable
+    name: Build v1 Standalone Windows Executable
     runs-on: windows-latest
     permissions:
       contents: write
@@ -16,20 +16,25 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v7
 
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v7
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
         with:
-          python-version: "3.12"
+          dotnet-version: 8.0.x
 
-      - name: Install Build Dependencies
+      # Publishes the native v1 app (self-contained win-x64 single file) via the same
+      # script used locally, so CI and a developer machine produce the identical artifact.
+      # The legacy PyInstaller .spec build and the Inno Setup installer (which packaged the
+      # Python app's scheduled-task helpers) are intentionally NOT used for v1 — v1 ships one
+      # native exe with no helper scripts, scheduled tasks or console windows.
+      - name: Build Executable (dotnet publish)
+        shell: pwsh
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install pyinstaller
-
-      - name: Build Executable with PyInstaller
-        run: |
-          pyinstaller input_locker.spec --noconfirm --clean
+          $tagVersion = $env:GITHUB_REF_NAME.TrimStart('v')
+          if ($tagVersion -notmatch '^\d+\.\d+\.\d+(\.\d+)?([-+][0-9A-Za-z.\-]+)?$') {
+            throw "Tag '$env:GITHUB_REF_NAME' does not yield a valid version ('$tagVersion')."
+          }
+          & pwsh -NoProfile -ExecutionPolicy Bypass -File ./build.ps1 -Version $tagVersion
+          if ($LASTEXITCODE -ne 0) { throw "build.ps1 failed with exit code $LASTEXITCODE." }
 
       - name: Create Release Zip Package
         shell: pwsh
@@ -38,19 +43,16 @@ jobs:
           Compress-Archive -Path dist/InputLocker.exe -DestinationPath dist/InputLocker-Windows-x64.zip
           Copy-Item dist/InputLocker-Windows-x64.zip "dist/InputLocker-$tag-Windows-x64.zip"
 
-      - name: Install Inno Setup
-        run: |
-          choco install innosetup --no-progress
-
-      - name: Build Windows Setup Installer
+      # Release notes: prefer docs/releases/<tag>.md when present, else let GitHub generate them.
+      - name: Resolve Release Notes
         shell: pwsh
         run: |
-          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) {
-            $iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source
+          $notes = "docs/releases/$env:GITHUB_REF_NAME.md"
+          if (Test-Path $notes) {
+            Copy-Item $notes dist/release-notes.md
+          } else {
+            New-Item -ItemType File -Path dist/release-notes.md -Force | Out-Null
           }
-          $tagVersion = $env:GITHUB_REF_NAME.TrimStart('v')
-          & $iscc "/DMyAppVersion=$tagVersion" installer\input_locker_setup.iss
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -59,8 +61,7 @@ jobs:
             dist/InputLocker.exe
             dist/InputLocker-Windows-x64.zip
             dist/InputLocker-*-Windows-x64.zip
-            dist/InputLocker-Setup-v*.exe
-          body_path: docs/releases/${{ github.ref_name }}.md
+          body_path: dist/release-notes.md
           draft: false
           prerelease: false
           generate_release_notes: true

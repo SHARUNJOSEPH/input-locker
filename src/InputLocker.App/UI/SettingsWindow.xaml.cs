@@ -174,27 +174,8 @@ public partial class SettingsWindow : Window
 
         _captureActive = false;
 
-        _hooks.LockHotkey = ParseOrDefault(_settings.LockHotkey, DefaultLockHotkey);
-        _hooks.UnlockHotkey = ParseOrDefault(_settings.UnlockHotkey, DefaultUnlockHotkey);
-    }
-
-    // Mirrors App.ParseHotkey's fallbacks, so an invalid persisted string still yields a live,
-    // working hotkey rather than a dead default binding.
-    private const string DefaultLockHotkey = "F11";
-    private const string DefaultUnlockHotkey = "Ctrl+Alt+Shift+U";
-
-    /// <summary>
-    /// Parses <paramref name="text"/>, falling back to <paramref name="fallback"/> when it is
-    /// empty or invalid. Never returns <c>default</c> for a valid fallback.
-    /// </summary>
-    private static HotkeyBinding ParseOrDefault(string text, string fallback)
-    {
-        if (HotkeyBinding.TryParse(text, out HotkeyBinding binding) && !binding.Equals(default))
-            return binding;
-
-        return HotkeyBinding.TryParse(fallback, out HotkeyBinding fallbackBinding)
-            ? fallbackBinding
-            : default;
+        _hooks.LockHotkey = HotkeyBinding.ParseOrDefault(_settings.LockHotkey, AppSettings.DefaultLockHotkey);
+        _hooks.UnlockHotkey = HotkeyBinding.ParseOrDefault(_settings.UnlockHotkey, AppSettings.DefaultUnlockHotkey);
     }
 
     private void OnHotkeyPreviewKeyDown(object sender, KeyEventArgs e)
