@@ -38,6 +38,7 @@ public partial class App : System.Windows.Application
     private AppSettings? _settings;
     private HookService? _hooks;
     private IDeviceControl? _devices;
+    private ToggleableDeviceControl? _togglableDevices;
     private CursorGuard? _cursor;
     private LockerEngine? _engine;
     private TrayIcon? _tray;
@@ -111,9 +112,22 @@ public partial class App : System.Windows.Application
 
         _cursor = new CursorGuard();
 
-        // With touchpad blocking disabled (or on a machine with no matching device) the
-        // engine still needs a device control; a no-op keeps Lock() from failing.
-        _devices = _settings.TouchpadsEnabled ? DeviceControl.Create() : new NullDeviceControl();
+        // Always build the real device control once and wrap it behind a live toggle, so a
+        // settings change to "block touchpads" applies from the next lock without rebuilding
+        // the engine's collaborator. If creation fails (no SetupAPI / unexpected error), fall
+        // back to a no-op so the app still starts and can lock (touchpads just stay enabled).
+        IDeviceControl innerDevices;
+        try
+        {
+            innerDevices = DeviceControl.Create();
+        }
+        catch (Exception)
+        {
+            innerDevices = new NullDeviceControl();
+        }
+
+        _togglableDevices = new ToggleableDeviceControl(innerDevices, _settings.TouchpadsEnabled);
+        _devices = _togglableDevices;
 
         _engine = new LockerEngine(_hooks, _cursor, _devices);
 
@@ -276,7 +290,16 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        var window = new SettingsWindow(_settingsStore, _settings, _hooks, _overlay)
+        var window = new SettingsWindow(
+            _settingsStore,
+            _settings,
+            _hooks,
+            _overlay,
+            setTouchpadsEnabled: enabled =>
+            {
+                if (_togglableDevices is not null)
+                    _togglableDevices.Enabled = enabled;
+            })
         {
             // Owned by no visible main window (tray-only shell), so it is shown modeless.
             ShowInTaskbar = false,
