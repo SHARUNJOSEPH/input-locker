@@ -37,10 +37,18 @@ namespace InputLocker.App.UI;
 /// </remarks>
 public partial class SettingsWindow : Window
 {
+    // A binding that HotkeyBinding.Matches can never satisfy: no real key reports VK 0xFE,
+    // and requiring all four modifiers means even a stray synthetic event cannot trigger it.
+    // Used to neutralise the live hotkeys while a field is capturing, so re-capturing the
+    // current lock hotkey cannot lock the app and close this window mid-capture.
+    private static readonly HotkeyBinding InertBinding =
+        new(0xFE, Ctrl: true, Alt: true, Shift: true, Win: true, Raw: "CaptureInProgress");
+
     private readonly SettingsStore _store;
     private readonly AppSettings _settings;
     private readonly HookService _hooks;
     private readonly Overlay.OverlayWindow? _overlay;
+    private readonly Action<bool>? _setTouchpadsEnabled;
 
     private readonly HotkeyCapture _lockCapture;
     private readonly HotkeyCapture _unlockCapture;
@@ -49,15 +57,23 @@ public partial class SettingsWindow : Window
     private string _stagedHash;
     private string _stagedSalt;
 
+    // True while any hotkey field is capturing; the live bindings are neutralised then.
+    private bool _captureActive;
+
     /// <param name="store">Persistence for the saved settings.</param>
     /// <param name="settings">The live settings instance the app already holds.</param>
     /// <param name="hooks">The running hook service whose bindings are updated on Save.</param>
     /// <param name="overlay">The overlay, so opacity and the unlock hint update immediately.</param>
+    /// <param name="setTouchpadsEnabled">
+    /// Sets the live "block touchpads while locked" flag on the app's device-control wrapper,
+    /// so the toggle takes effect from the next lock without a restart.
+    /// </param>
     public SettingsWindow(
         SettingsStore store,
         AppSettings settings,
         HookService hooks,
-        Overlay.OverlayWindow? overlay)
+        Overlay.OverlayWindow? overlay,
+        Action<bool>? setTouchpadsEnabled = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(settings);
@@ -67,6 +83,7 @@ public partial class SettingsWindow : Window
         _settings = settings;
         _hooks = hooks;
         _overlay = overlay;
+        _setTouchpadsEnabled = setTouchpadsEnabled;
 
         _stagedHash = settings.PasswordHash;
         _stagedSalt = settings.PasswordSalt;
@@ -84,6 +101,10 @@ public partial class SettingsWindow : Window
 
         UpdateOpacityLabel();
         UpdatePasswordStatus();
+
+        // If the window is closed while a field is capturing (Esc, tray, lock-driven close),
+        // make sure the real hotkeys are put back — otherwise they would stay neutralised.
+        Closed += (_, _) => RestoreLiveHotkeys();
     }
 
     // ---- Hotkey capture events --------------------------------------------
@@ -91,9 +112,13 @@ public partial class SettingsWindow : Window
     private void OnHotkeyGotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
         if (sender == LockHotkeyBox)
-            _lockCapture.BeginCapture();
+        {
+            BeginCapture(_lockCapture);
+        }
         else if (sender == UnlockHotkeyBox)
-            _unlockCapture.BeginCapture();
+        {
+            BeginCapture(_unlockCapture);
+        }
     }
 
     private void OnHotkeyLostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
@@ -102,6 +127,59 @@ public partial class SettingsWindow : Window
             _lockCapture.EndCapture();
         else if (sender == UnlockHotkeyBox)
             _unlockCapture.EndCapture();
+        else
+            return;
+
+        // Moving focus straight to the other hotkey field keeps capture neutralised; only
+        // restore the real bindings when focus has left both fields.
+        bool stillInHotkeyField = ReferenceEquals(e.NewFocus, LockHotkeyBox)
+            || ReferenceEquals(e.NewFocus, UnlockHotkeyBox);
+        if (!stillInHotkeyField)
+            RestoreLiveHotkeys();
+    }
+
+    /// <summary>
+    /// Starts a capture after neutralising the live hotkeys. Only the first capture into a
+    /// hotkey field enters this state; moving between the two fields keeps them neutralised
+    /// (the focus-lost/again pair can otherwise restore prematurely).
+    /// </summary>
+    private void BeginCapture(HotkeyCapture capture)
+    {
+        if (!_captureActive)
+        {
+            _captureActive = true;
+            _hooks.LockHotkey = InertBinding;
+            _hooks.UnlockHotkey = InertBinding;
+        }
+
+        capture.BeginCapture();
+    }
+
+    /// <summary>
+    /// Puts the real (staged-from-settings) hotkeys back on the hook service and clears the
+    /// capture flag. Idempotent: safe to call when no capture was active.
+    /// </summary>
+    private void RestoreLiveHotkeys()
+    {
+        if (!_captureActive)
+            return;
+
+        _captureActive = false;
+
+        // Restore from the last committed field values, parsed to canonical bindings. These are
+        // the values the fields hold, which is what a save would apply anyway.
+        _hooks.LockHotkey = ParseOrDefault(_lockCapture.Text, _settings.LockHotkey);
+        _hooks.UnlockHotkey = ParseOrDefault(_unlockCapture.Text, _settings.UnlockHotkey);
+    }
+
+    private static HotkeyBinding ParseOrDefault(string text, string fallback)
+    {
+        if (HotkeyBinding.TryParse(text, out HotkeyBinding binding))
+            return binding;
+
+        return HotkeyBinding.TryParse(fallback, out HotkeyBinding fallbackBinding)
+            ? fallbackBinding
+            : default;
     }
 
     private void OnHotkeyPreviewKeyDown(object sender, KeyEventArgs e)
@@ -201,10 +279,33 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        if (lockBinding.Equals(unlockBinding))
+        // HotkeyBinding equality includes Raw; compare the semantic fields so a legacy
+        // "ctrl+f11" and a canonical "Ctrl+F11" are recognised as the same binding.
+        if (SameBinding(lockBinding, unlockBinding))
         {
             ShowError("The lock and unlock hotkeys must be different.");
             return;
+        }
+
+        // A password typed but never confirmed with "Set password" should still be honoured:
+        // hash and stage it now, so Save does not silently discard it.
+        if (NewPasswordBox.Password.Length > 0)
+        {
+            try
+            {
+                (string hash, string salt) = PasswordHasher.Hash(NewPasswordBox.Password);
+                _stagedHash = hash;
+                _stagedSalt = salt;
+            }
+            catch (Exception ex)
+            {
+                ShowError($"Could not hash the password: {ex.Message}");
+                return;
+            }
+            finally
+            {
+                NewPasswordBox.Clear();
+            }
         }
 
         int alpha = (int)Math.Round(OpacitySlider.Value);
@@ -281,9 +382,12 @@ public partial class SettingsWindow : Window
         _settings.PasswordHash = updated.PasswordHash;
         _settings.PasswordSalt = updated.PasswordSalt;
 
-        // Apply immediately: hook bindings, overlay opacity and unlock hint.
+        // Apply immediately: hook bindings, overlay opacity and unlock hint, and the live
+        // touchpad-blocking flag (takes effect from the next lock; engine collaborators are
+        // not rebuilt).
         _hooks.LockHotkey = lockBinding;
         _hooks.UnlockHotkey = unlockBinding;
+        _setTouchpadsEnabled?.Invoke(updated.TouchpadsEnabled);
 
         if (_overlay is not null)
         {
@@ -307,6 +411,10 @@ public partial class SettingsWindow : Window
         }
     }
 
+    /// <summary>Semantic equality of two bindings: same base key and same modifier set.</summary>
+    private static bool SameBinding(HotkeyBinding a, HotkeyBinding b)
+        => a.Vk == b.Vk && a.Ctrl == b.Ctrl && a.Alt == b.Alt && a.Shift == b.Shift && a.Win == b.Win;
+
     private void ShowError(string message)
     {
         ErrorText.Text = message;
@@ -317,6 +425,14 @@ public partial class SettingsWindow : Window
     {
         ErrorText.Text = "";
         ErrorText.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>Clears any inline error when the user edits a field, so stale errors do not linger.</summary>
+    private void OnFieldChanged(object? sender, RoutedEventArgs e)
+    {
+        // May fire during InitializeComponent (before ErrorText exists).
+        if (ErrorText is not null)
+            ClearError();
     }
 
     // ---- Hotkey capture ----------------------------------------------------

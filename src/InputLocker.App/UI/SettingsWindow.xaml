@@ -170,7 +170,8 @@
                                  PreviewKeyDown="OnHotkeyPreviewKeyDown"
                                  PreviewKeyUp="OnHotkeyPreviewKeyUp"
                                  GotKeyboardFocus="OnHotkeyGotKeyboardFocus"
-                                 LostKeyboardFocus="OnHotkeyLostKeyboardFocus"/>
+                                 LostKeyboardFocus="OnHotkeyLostKeyboardFocus"
+                                 TextChanged="OnFieldChanged"/>
 
                         <TextBlock Grid.Row="1" Grid.Column="0"
                                    Text="Unlock hotkey" Style="{StaticResource FieldLabel}"
@@ -183,7 +184,8 @@
                                  PreviewKeyDown="OnHotkeyPreviewKeyDown"
                                  PreviewKeyUp="OnHotkeyPreviewKeyUp"
                                  GotKeyboardFocus="OnHotkeyGotKeyboardFocus"
-                                 LostKeyboardFocus="OnHotkeyLostKeyboardFocus"/>
+                                 LostKeyboardFocus="OnHotkeyLostKeyboardFocus"
+                                 TextChanged="OnFieldChanged"/>
                     </Grid>
                     <TextBlock Style="{StaticResource Hint}"
                                Text="Click a field and press the combination you want. Modifiers plus one key, e.g. Ctrl+Alt+Shift+U."/>
@@ -227,18 +229,22 @@
                     <TextBlock Text="BEHAVIOR" Style="{StaticResource SectionTitle}"/>
                     <CheckBox x:Name="LockOnLaunchCheck"
                               Content="Lock on launch"
-                              Style="{StaticResource CheckOption}"/>
+                              Style="{StaticResource CheckOption}"
+                              Checked="OnFieldChanged" Unchecked="OnFieldChanged"/>
                     <CheckBox x:Name="AudioFeedbackCheck"
                               Content="Audio feedback on lock / unlock"
-                              Style="{StaticResource CheckOption}"/>
+                              Style="{StaticResource CheckOption}"
+                              Checked="OnFieldChanged" Unchecked="OnFieldChanged"/>
                     <CheckBox x:Name="TouchpadsCheck"
                               Content="Block touchpads while locked"
-                              Style="{StaticResource CheckOption}"/>
+                              Style="{StaticResource CheckOption}"
+                              Checked="OnFieldChanged" Unchecked="OnFieldChanged"/>
                     <CheckBox x:Name="AutostartCheck"
                               Content="Launch at startup"
-                              Style="{StaticResource CheckOption}"/>
+                              Style="{StaticResource CheckOption}"
+                              Checked="OnFieldChanged" Unchecked="OnFieldChanged"/>
                     <TextBlock Style="{StaticResource Hint}"
-                               Text="Touchpad changes take effect on the next lock."/>
+                               Text="Applies from the next lock."/>
                 </StackPanel>
             </Border>
 
