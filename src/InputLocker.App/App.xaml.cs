@@ -43,6 +43,9 @@ public partial class App : System.Windows.Application
     private TrayIcon? _tray;
     private OverlayWindow? _overlay;
 
+    // Single instance of the settings window; reused (never stacked) across opens.
+    private SettingsWindow? _settingsWindow;
+
     private bool _passwordDialogOpen;
 
     // Guards the one-shot teardown so the exception handlers and OnExit cannot both run it.
@@ -246,16 +249,71 @@ public partial class App : System.Windows.Application
         _tray?.ShowBalloon("Input Locker", "Input restored.");
     }
 
-    /// <summary>Tray "Settings". The window itself is added in Task 9.</summary>
+    /// <summary>
+    /// Tray "Settings": show the single settings window, reusing an already-open one rather
+    /// than stacking duplicates. The dialog is modeless so the tray stays live (Lock/Unlock)
+    /// while it is up; the engine's own state gating makes a lock during editing safe.
+    /// </summary>
     private void OpenSettings()
     {
-        _tray?.ShowBalloon("Input Locker", "Settings are not available in this build yet.");
+        if (_settingsStore is null || _settings is null || _hooks is null)
+            return;
+
+        // The overlay covers the desktop and input is swallowed while locked; a modal-ish
+        // settings window would be unreachable, so refuse until the app is unlocked.
+        if (_engine?.State != LockerState.Unlocked)
+        {
+            _tray?.ShowBalloon("Input Locker", "Unlock Input Locker before opening settings.");
+            return;
+        }
+
+        if (_settingsWindow is not null)
+        {
+            // Bring the existing window forward instead of opening another one.
+            if (_settingsWindow.WindowState == WindowState.Minimized)
+                _settingsWindow.WindowState = WindowState.Normal;
+            _settingsWindow.Activate();
+            return;
+        }
+
+        var window = new SettingsWindow(_settingsStore, _settings, _hooks, _overlay)
+        {
+            // Owned by no visible main window (tray-only shell), so it is shown modeless.
+            ShowInTaskbar = false,
+        };
+
+        // Clear the reference when it closes so the next open builds a fresh one (and it can
+        // be collected). Guard against the reference already having been replaced.
+        window.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_settingsWindow, window))
+                _settingsWindow = null;
+        };
+
+        _settingsWindow = window;
+        window.Show();
     }
 
-    /// <summary>Signalled by a second launch: surface the app as best this shell can.</summary>
+    /// <summary>
+    /// Signalled by a second launch: open the settings window (matching a user's intent when
+    /// they launch the already-running app). While locked, input is swallowed and the overlay
+    /// covers the desktop, so a settings window would be unusable; show a balloon instead.
+    /// </summary>
     private void OnSecondInstanceActivated()
     {
-        _tray?.ShowBalloon("Input Locker", "Input Locker is already running in the tray.");
+        if (_settingsStore is null || _settings is null || _hooks is null)
+        {
+            _tray?.ShowBalloon("Input Locker", "Input Locker is already running in the tray.");
+            return;
+        }
+
+        if (_engine?.State != LockerState.Unlocked)
+        {
+            _tray?.ShowBalloon("Input Locker", "Input Locker is locked. Unlock to change settings.");
+            return;
+        }
+
+        OpenSettings();
     }
 
     // ---- State-driven UI ---------------------------------------------------
@@ -273,6 +331,21 @@ public partial class App : System.Windows.Application
     private void ApplyState(LockerState state)
     {
         bool locked = state is LockerState.Locking or LockerState.Locked or LockerState.Unlocking;
+
+        // A lock swallows input and raises the overlay over the desktop; a modeless settings
+        // window would be stranded (unreachable, but still holding staged edits) behind it.
+        // Close it so the user can't be stuck with an invisible window after unlocking.
+        if (locked && _settingsWindow is not null)
+        {
+            try
+            {
+                _settingsWindow.Close();
+            }
+            catch (Exception)
+            {
+                // Closing a window can throw if it is mid-teardown; never break a lock over it.
+            }
+        }
 
         if (_tray is not null)
             _tray.SetLocked(locked);
