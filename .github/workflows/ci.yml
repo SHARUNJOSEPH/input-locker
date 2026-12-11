@@ -36,3 +36,22 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           python -m pytest tests/unit/ -v
+
+  dotnet:
+    name: Build & Test v1 (.NET 8)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build (Release, warnings as errors)
+        run: dotnet build InputLocker.sln -c Release --nologo
+
+      - name: Test (Core)
+        run: dotnet test tests/InputLocker.Core.Tests -c Release --no-build --nologo

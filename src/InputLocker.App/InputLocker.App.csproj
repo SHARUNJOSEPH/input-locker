@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>InputLocker</AssemblyName>
+    <RootNamespace>InputLocker.App</RootNamespace>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <!-- The tray icons are PNGs and the app icon is an .ico; both ship as WPF resources so
+         they load by relative name (pack://application:,,,/InputLocker;component/Assets/…)
+         with no content files to go missing beside the exe. -->
+    <Version>1.0.0</Version>
+    <!-- WFAC010: the WinForms analyzer wants DPI declared via ApplicationHighDpiMode instead of
+         app.manifest. This is a WPF app (WinForms is only the tray icon), and WPF needs process
+         DPI awareness declared in the manifest before it starts so PointToScreen/ClipCursor agree.
+         Manifest declaration is therefore intentional; silence the WinForms-only suggestion. -->
+    <NoWarn>$(NoWarn);WFAC010</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\InputLocker.Core\InputLocker.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="Assets\tray_locked.png" />
+    <Resource Include="Assets\tray_unlocked.png" />
+    <Resource Include="Assets\app.ico" />
+  </ItemGroup>
+</Project>
