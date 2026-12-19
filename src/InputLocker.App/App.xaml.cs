@@ -11,6 +11,7 @@ using InputLocker.Core.Engine;
 using InputLocker.Core.Hooks;
 using InputLocker.Core.Settings;
 using InputLocker.Core.Telemetry;
+using InputLocker.Core.Update;
 
 namespace InputLocker.App;
 
@@ -72,6 +73,11 @@ public partial class App : System.Windows.Application
         bool startMinimized = e.Args.Any(
             a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
 
+        // The self-updater relaunches with "--no-lock" so an update never drops the user
+        // straight behind the overlay.
+        bool skipLock = e.Args.Any(
+            a => string.Equals(a, "--no-lock", StringComparison.OrdinalIgnoreCase));
+
         if (!SingleInstance.Acquire(OnSecondInstanceActivated))
         {
             // Another instance owns the mutex and has been signalled; do not start a second
@@ -82,7 +88,7 @@ public partial class App : System.Windows.Application
 
         try
         {
-            StartServices(startMinimized);
+            StartServices(startMinimized, skipLock);
         }
         catch (Exception ex)
         {
@@ -104,7 +110,7 @@ public partial class App : System.Windows.Application
 
     /// <param name="startMinimized">Retained for autostart (<c>--minimized</c>): the tray-only
     /// shell shows no window either way.</param>
-    private void StartServices(bool startMinimized)
+    private void StartServices(bool startMinimized, bool skipLock = false)
     {
         _settingsStore = new SettingsStore(SettingsStore.DefaultPath());
         _settings = _settingsStore.Load();
@@ -166,16 +172,52 @@ public partial class App : System.Windows.Application
         _hooks.Install();
 
         StartTelemetry();
+        StartUpdateCheck();
 
         // Autostart should land in the tray; a normal launch also stays in the tray (Settings is
-        // opened on demand from the tray menu or a second launch).
-        if (_settings.LockOnLaunch)
+        // opened on demand from the tray menu or a second launch). A self-update relaunch
+        // passes --no-lock so it does not lock the user out of the app they just updated.
+        if (_settings.LockOnLaunch && !skipLock)
         {
             // Defer one turn so the dispatcher and tray are fully up before the first lock.
             Dispatcher.BeginInvoke(
                 () => _engine?.Lock(),
                 System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         }
+    }
+
+    // ---- Update check ------------------------------------------------------
+
+    /// <summary>
+    /// Auto-checks GitHub Releases on launch when enabled. A newer build shows a tray balloon
+    /// pointing at Settings/About; it never downloads or installs without the user asking.
+    /// Off the UI thread, failures silently ignored.
+    /// </summary>
+    private void StartUpdateCheck()
+    {
+        if (_settings is null || !_settings.AutoCheckUpdates)
+            return;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var service = new UpdateService();
+                UpdateRelease? release = await service.CheckForUpdateAsync(
+                    AppInfo.VersionString(), AppInfo.IsMicrosoftStore()).ConfigureAwait(false);
+
+                if (release is { HasUpdate: true })
+                {
+                    Dispatch(() => _tray?.ShowBalloon(
+                        "Input Locker",
+                        $"Update v{release.LatestVersion} is available — open Settings → “!” to install."));
+                }
+            }
+            catch (Exception)
+            {
+                // Update checking must never disturb the app.
+            }
+        });
     }
 
     // ---- Telemetry ---------------------------------------------------------

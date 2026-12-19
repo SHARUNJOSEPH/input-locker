@@ -1,10 +1,13 @@
 using System;
 using System.Diagnostics;
+using System.IO;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using InputLocker.Core.Settings;
+using InputLocker.Core.Update;
 
 // UseWindowsForms pulls in System.Windows.Forms via implicit usings, making these ambiguous.
 using Button = System.Windows.Controls.Button;
@@ -21,6 +24,9 @@ namespace InputLocker.App.UI;
 /// </remarks>
 public partial class AboutWindow : Window
 {
+    private UpdateRelease? _available;
+    private bool _busy;
+
     public AboutWindow()
     {
         InitializeComponent();
@@ -85,6 +91,123 @@ public partial class AboutWindow : Window
         catch (Exception)
         {
             // A missing browser handler must not crash the elevated process.
+        }
+    }
+
+    // ---- Software update ---------------------------------------------------
+
+    private async void OnCheckUpdatesClick(object sender, RoutedEventArgs e)
+    {
+        if (_busy)
+            return;
+
+        _busy = true;
+        CheckUpdatesButton.IsEnabled = false;
+        UpdateStatusText.Visibility = Visibility.Visible;
+        UpdateStatusText.Text = "Checking for updates…";
+        InstallUpdateButton.Visibility = Visibility.Collapsed;
+        UpdateProgress.Visibility = Visibility.Collapsed;
+
+        try
+        {
+            using var service = new UpdateService();
+            string version = AppInfo.VersionString();
+            UpdateRelease? release = await service.CheckForUpdateAsync(version, AppInfo.IsMicrosoftStore());
+
+            if (release is null)
+            {
+                UpdateStatusText.Text = "Could not check for updates — offline or the release service is unreachable.";
+                return;
+            }
+
+            if (AppInfo.IsMicrosoftStore())
+            {
+                UpdateStatusText.Text = "Updates are managed automatically by the Microsoft Store.";
+                return;
+            }
+
+            _available = release;
+            if (release.HasUpdate)
+            {
+                string notes = string.IsNullOrWhiteSpace(release.ReleaseNotes)
+                    ? ""
+                    : Environment.NewLine + Environment.NewLine + release.ReleaseNotes.Trim();
+
+                UpdateStatusText.Text = $"Update available: v{release.LatestVersion} (you have v{version}).{notes}";
+                InstallUpdateButton.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                UpdateStatusText.Text = $"You are up to date (v{version}).";
+            }
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusText.Text = $"Could not check for updates: {ex.Message}";
+        }
+        finally
+        {
+            _busy = false;
+            CheckUpdatesButton.IsEnabled = true;
+        }
+    }
+
+    private async void OnInstallUpdateClick(object sender, RoutedEventArgs e)
+    {
+        if (_busy || _available is null || !_available.HasUpdate || string.IsNullOrWhiteSpace(_available.DownloadUrl))
+            return;
+
+        _busy = true;
+        CheckUpdatesButton.IsEnabled = false;
+        InstallUpdateButton.IsEnabled = false;
+        UpdateProgress.Visibility = Visibility.Visible;
+        UpdateProgress.Value = 0;
+        UpdateStatusText.Text = $"Downloading v{_available.LatestVersion}…";
+
+        string tempDir = Path.GetTempPath();
+        string extension = Path.GetExtension(_available.DownloadName);
+        if (string.IsNullOrEmpty(extension))
+            extension = ".exe";
+        string downloaded = Path.Combine(tempDir, $"InputLocker-Update-{DateTime.Now.Ticks}{extension}");
+        string scriptPath = Path.Combine(tempDir, $"InputLocker-apply-update-{DateTime.Now.Ticks}.bat");
+
+        try
+        {
+            using var service = new UpdateService();
+            var progress = new Progress<double>(p => UpdateProgress.Value = p);
+            bool ok = await service.DownloadAsync(_available.DownloadUrl, downloaded, progress);
+
+            if (!ok)
+            {
+                UpdateStatusText.Text = "Could not download the update. Try again when online.";
+                return;
+            }
+
+            string targetExe = Environment.ProcessPath ?? "";
+            if (string.IsNullOrWhiteSpace(targetExe) || string.IsNullOrWhiteSpace(targetExe))
+            {
+                UpdateStatusText.Text = "Could not locate this executable to replace.";
+                return;
+            }
+
+            string script = UpdateApplyScript.Build(Environment.ProcessId, downloaded, targetExe, scriptPath);
+            await File.WriteAllTextAsync(scriptPath, script, System.Text.Encoding.Default);
+
+            UpdateStatusText.Text = "Installing update and restarting…";
+            Process.Start(new ProcessStartInfo("cmd.exe", $"/c \"{scriptPath}\"")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            });
+
+            System.Windows.Application.Current.Shutdown();
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusText.Text = $"Could not install the update: {ex.Message}";
+            _busy = false;
+            CheckUpdatesButton.IsEnabled = true;
+            InstallUpdateButton.IsEnabled = true;
         }
     }
 

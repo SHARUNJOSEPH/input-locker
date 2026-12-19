@@ -212,14 +212,50 @@
             <Border Style="{StaticResource Card}">
                 <StackPanel>
                     <TextBlock Text="SOFTWARE VERSION" Style="{StaticResource SectionTitle}"/>
-                    <TextBlock x:Name="BuildText"
-                               Text="Current build: v0.3.0"
-                               Foreground="{StaticResource TextPrimary}"
-                               FontSize="13"/>
-                    <TextBlock Text="Single native executable · no runtime required · no console window"
-                               Foreground="{StaticResource TextSubtle}"
-                               FontSize="11"
-                               Margin="0,4,0,0"/>
+                    <Grid>
+                        <StackPanel>
+                            <TextBlock x:Name="BuildText"
+                                       Text="Current build: v0.3.0"
+                                       Foreground="{StaticResource TextPrimary}"
+                                       FontSize="13"/>
+                            <TextBlock Text="Single native executable · no runtime required · no console window"
+                                       Foreground="{StaticResource TextSubtle}"
+                                       FontSize="11"
+                                       Margin="0,4,0,0"/>
+                        </StackPanel>
+                        <Button x:Name="CheckUpdatesButton"
+                                Content="Check for Updates"
+                                Style="{StaticResource LinkButton}"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Top"
+                                Click="OnCheckUpdatesClick"/>
+                    </Grid>
+
+                    <TextBlock x:Name="UpdateStatusText"
+                               TextWrapping="Wrap"
+                               Foreground="{StaticResource TextMuted}"
+                               FontSize="12"
+                               Margin="0,10,0,0"
+                               Visibility="Collapsed"/>
+
+                    <ProgressBar x:Name="UpdateProgress"
+                                 Height="6"
+                                 Minimum="0" Maximum="1"
+                                 Foreground="#38BDF8"
+                                 Background="#1E293B"
+                                 BorderThickness="0"
+                                 Margin="0,8,0,0"
+                                 Visibility="Collapsed"/>
+
+                    <Button x:Name="InstallUpdateButton"
+                            Content="Install &amp; Restart"
+                            Style="{StaticResource LinkButton}"
+                            Background="#0A66C2"
+                            BorderBrush="#084E96"
+                            HorizontalAlignment="Left"
+                            Margin="0,10,0,0"
+                            Click="OnInstallUpdateClick"
+                            Visibility="Collapsed"/>
                 </StackPanel>
             </Border>
 
