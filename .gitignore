@@ -28,8 +28,11 @@ wheels/
 .installed.cfg
 *.egg
 
-# PyInstaller
-*.manifest
+# PyInstaller (these land in the legacy Python build tree only; application
+# manifests under src/ are source and must stay tracked)
+/packaging/**/*.manifest
+/build/**/*.manifest
+/dist/**/*.manifest
 *.spec.bak
 
 # Testing & Coverage
