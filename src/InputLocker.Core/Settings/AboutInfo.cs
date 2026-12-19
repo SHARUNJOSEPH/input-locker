@@ -29,7 +29,7 @@ public static class AboutInfo
         "Input Locker is free and open source software released under the MIT License. " +
         "You are welcome to inspect, modify and redistribute it.";
 
-    /// <summary>Formats an assembly version as the short display form, e.g. "v1.0.0".</summary>
+    /// <summary>Formats an assembly version as the short display form, e.g. "v0.3.0".</summary>
     public static string FormatVersion(Version version)
     {
         ArgumentNullException.ThrowIfNull(version);

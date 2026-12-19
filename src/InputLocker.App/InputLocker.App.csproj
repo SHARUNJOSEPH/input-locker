@@ -13,7 +13,11 @@
     <!-- The tray icons are PNGs and the app icon is an .ico; both ship as WPF resources so
          they load by relative name (pack://application:,,,/InputLocker;component/Assets/…)
          with no content files to go missing beside the exe. -->
-    <Version>1.0.0</Version>
+    <Version>0.3.0</Version>
+    <Authors>Joseph Sharun</Authors>
+    <Company>Joseph Sharun</Company>
+    <Copyright>Copyright © 2026 Joseph Sharun</Copyright>
+    <Product>Input Locker</Product>
     <!-- WFAC010: the WinForms analyzer wants DPI declared via ApplicationHighDpiMode instead of
          app.manifest. This is a WPF app (WinForms is only the tray icon), and WPF needs process
          DPI awareness declared in the manifest before it starts so PointToScreen/ClipCursor agree.

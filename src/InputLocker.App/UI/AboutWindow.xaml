@@ -92,7 +92,7 @@
                         HorizontalAlignment="Center"
                         Margin="0,0,0,14">
                 <Border Background="#312E81" CornerRadius="10" Padding="9,3" Margin="0,0,6,0">
-                    <TextBlock x:Name="VersionBadgeText" Text="v1.0.0" Foreground="#C7D2FE" FontSize="11"/>
+                    <TextBlock x:Name="VersionBadgeText" Text="v0.3.0" Foreground="#C7D2FE" FontSize="11"/>
                 </Border>
                 <Border Background="#064E3B" CornerRadius="10" Padding="9,3" Margin="0,0,6,0">
                     <TextBlock Text="Open Source" Foreground="#34D399" FontSize="11"/>
@@ -213,7 +213,7 @@
                 <StackPanel>
                     <TextBlock Text="SOFTWARE VERSION" Style="{StaticResource SectionTitle}"/>
                     <TextBlock x:Name="BuildText"
-                               Text="Current build: v1.0.0"
+                               Text="Current build: v0.3.0"
                                Foreground="{StaticResource TextPrimary}"
                                FontSize="13"/>
                     <TextBlock Text="Single native executable · no runtime required · no console window"
