@@ -21,7 +21,7 @@ public class SettingsStoreTests
     {
         var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
         File.WriteAllText(path, "{ not json");
-        Assert.Equal(120, new SettingsStore(path).Load().Alpha);
+        Assert.Equal(AppSettings.DefaultAlpha, new SettingsStore(path).Load().Alpha);
     }
 
     [Fact]
