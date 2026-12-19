@@ -49,8 +49,11 @@ the unlock hotkey.
 | --- | --- |
 | Lock | **F11** |
 | Unlock | **Ctrl+Alt+Shift+U** |
+| Emergency unlock prompt | press **Esc** 4 times quickly while locked |
 
-Both are configurable in Settings.
+The lock and unlock hotkeys are configurable in Settings. The Esc sequence is a fallback
+path to the *same* password-gated unlock prompt (never a bypass) for when the unlock
+hotkey is unusable.
 
 ## Password behavior
 
@@ -62,6 +65,8 @@ Both are configurable in Settings.
 - A wrong password or **Cancel** leaves the machine **locked** (fail-closed).
 - Only a PBKDF2 **hash + salt** are stored; the plaintext password is never written to
   disk.
+- If the password is forgotten there is no in-app recovery path: the only way out is
+  `Ctrl+Alt+Del` → Task Manager → end `InputLocker.exe`. Use a password you can retrieve.
 
 ## Tray actions
 
@@ -86,10 +91,29 @@ Settings persist at:
 
 Writes are atomic (temp file + replace); a corrupt file falls back to defaults.
 
-**Autostart:** enabling **Launch at login** registers the exe in your own `HKCU`
-`Run` key. Because the exe carries a `requireAdministrator` manifest, Windows
-elevates it through UAC, so **enabling autostart means a UAC prompt at each
-sign-in**. The app then starts minimized in the tray.
+The Settings window covers hotkeys, **overlay opacity** (default 90%), **wallpaper** (an
+optional image behind the lock badge on the primary monitor), behavior toggles, the
+password, and **Launch at startup**. A red **“!”** button in the top-right corner opens
+the About / credits window.
+
+**Overlay:** the dimming layer and lock badge cover the **primary monitor only**; a
+second display stays clean (e.g. a projector or LED-wall feed).
+
+**Autostart:** enabling **Launch at startup** registers a logon **scheduled task**
+(`\InputLocker\InputLockerAutoStart`) that runs the exe with highest privileges. A plain
+`HKCU\Run` entry cannot launch this exe, because Windows will not silently elevate a
+`requireAdministrator` app at sign-in. The task launches the exe directly — there is no
+script or interpreter.
+
+**Anonymous analytics:** on by default and opt-out in Settings. Input Locker sends an
+anonymous Aptabase event on launch (`app_installed` once, then `app_started`) carrying only
+app version, install channel (`github` / `microsoft_store`), OS family and processor
+architecture. **No keystrokes, passwords, device IDs, usernames or file paths are ever
+sent.** The request runs off the UI thread with a short timeout and is silently dropped
+when offline. See [PRIVACY.md](PRIVACY.md).
+
+**Touchpad blocking:** while locked, matching Precision Touchpad devices are disabled
+in-process and re-enabled on unlock.
 
 ## Known limitations
 
@@ -107,4 +131,6 @@ sign-in**. The app then starts minimized in the tray.
 
 - Network control (OSC / TCP remote).
 - Internationalization (i18n / UI localization).
-- Auto-update.
+- In-app auto-update.
+- Multi-monitor overlay coverage (the lock layer covers the primary display only, by
+  design).
