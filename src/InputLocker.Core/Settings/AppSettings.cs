@@ -14,8 +14,13 @@ public sealed class AppSettings
     /// <summary>Default unlock hotkey string (also the fallback for a corrupt persisted value).</summary>
     public const string DefaultUnlockHotkey = "Ctrl+Alt+Shift+U";
 
-    /// <summary>Overlay alpha, 0-255. Default 120.</summary>
-    public int Alpha { get; set; } = 120;
+    /// <summary>
+    /// Default overlay opacity, 0-255 — 230 is 90%, visible at a glance on first lock.
+    /// </summary>
+    public const int DefaultAlpha = 230;
+
+    /// <summary>Overlay alpha, 0-255. Default 90% (230).</summary>
+    public int Alpha { get; set; } = DefaultAlpha;
 
     /// <summary>Lock immediately when the app launches. Default true.</summary>
     public bool LockOnLaunch { get; set; } = true;
@@ -40,6 +45,21 @@ public sealed class AppSettings
 
     /// <summary>Base64-encoded salt for <see cref="PasswordHash"/>. Empty when no password is set.</summary>
     public string PasswordSalt { get; set; } = "";
+
+    /// <summary>
+    /// Absolute path to an image shown behind the lock badge, or empty for the plain tint.
+    /// Carried over from the legacy app's wallpaper option.
+    /// </summary>
+    public string Wallpaper { get; set; } = "";
+
+    /// <summary>
+    /// Anonymous usage analytics (Aptabase). Opt-out: on by default, matching the legacy app.
+    /// No personal identifiers, no keystrokes, never blocks or retries when offline.
+    /// </summary>
+    public bool TelemetryEnabled { get; set; } = true;
+
+    /// <summary>True once the one-time anonymous install ping has been recorded.</summary>
+    public bool InstallRecorded { get; set; }
 
     /// <summary>True when a password has been configured. Not persisted.</summary>
     [JsonIgnore]

@@ -1,12 +1,15 @@
 using System;
+using System.IO;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Media.Imaging;
+using InputLocker.Core.Engine;
 using InputLocker.Core.Interop;
 
 namespace InputLocker.App.Overlay;
 
 /// <summary>
-/// Full-virtual-desktop lock overlay: a non-activating, always-on-top, semi-transparent
+/// Primary-monitor lock overlay: a non-activating, always-on-top, semi-transparent
 /// window with a centered lock badge.
 /// </summary>
 /// <remarks>
@@ -19,10 +22,10 @@ namespace InputLocker.App.Overlay;
 /// <para>
 /// <see cref="ShowLocked"/> and <see cref="HideOverlay"/> drive the HWND visibility through
 /// <c>SetWindowPos</c> rather than WPF's <c>Show</c>/<c>Hide</c>, so revealing the overlay
-/// cannot activate it. Window geometry is set through WPF's own DIP-based
-/// <see cref="Window.Left"/>/<see cref="Window.Top"/>/<see cref="Window.Width"/>/
-/// <see cref="Window.Height"/> from <see cref="SystemParameters.VirtualScreen*"/>, which is
-/// DPI-correct under every awareness mode; the HWND call only raises and shows it.
+/// cannot activate it. Geometry comes from <see cref="OverlayCoverage.PrimaryOnly"/> and is
+/// applied through WPF's DIP-based <see cref="Window.Left"/>/<see cref="Window.Top"/>/
+/// <see cref="Window.Width"/>/<see cref="Window.Height"/>, which is DPI-correct under every
+/// awareness mode; the HWND call only raises and shows it.
 /// </para>
 /// </remarks>
 public partial class OverlayWindow : Window
@@ -44,11 +47,14 @@ public partial class OverlayWindow : Window
     /// <summary>The HWND, or zero before the window has been realized.</summary>
     private IntPtr Hwnd => _source?.Handle ?? IntPtr.Zero;
 
-    /// <summary>Current overlay opacity scale (0-1).</summary>
+    /// <summary>
+    /// Current overlay opacity scale (0-1), applied to the dim layer only — the badge keeps its
+    /// own contrast so it stays readable even at a low setting.
+    /// </summary>
     public double OverlayOpacity
     {
-        get => Opacity;
-        set => Opacity = Math.Clamp(value, 0.0, 1.0);
+        get => TintLayer.Opacity;
+        set => TintLayer.Opacity = Math.Clamp(value, 0.0, 1.0);
     }
 
     /// <summary>Updates the hint line in the badge to the configured unlock hotkey.</summary>
@@ -57,6 +63,35 @@ public partial class OverlayWindow : Window
         UnlockHint.Text = string.IsNullOrWhiteSpace(hotkey)
             ? "Press the unlock hotkey to unlock"
             : $"Press {hotkey} to unlock";
+    }
+
+    /// <summary>
+    /// Sets the image shown behind the badge. An empty or unreadable path clears it so a moved or
+    /// deleted wallpaper degrades to the plain tint rather than failing the lock.
+    /// </summary>
+    public void SetWallpaper(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            WallpaperImage.Source = null;
+            return;
+        }
+
+        try
+        {
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad; // do not lock the user's file
+            image.UriSource = new Uri(path, UriKind.Absolute);
+            image.EndInit();
+            image.Freeze();
+            WallpaperImage.Source = image;
+        }
+        catch (Exception)
+        {
+            // Unsupported or corrupt image: fall back to the tint.
+            WallpaperImage.Source = null;
+        }
     }
 
     /// <summary>
@@ -163,35 +198,32 @@ public partial class OverlayWindow : Window
     // ---- Geometry ---------------------------------------------------------
 
     /// <summary>
-    /// Sizes the window to the full virtual desktop (all monitors) and shifts the badge so it
-    /// centers on the primary monitor rather than on the mid-point of a multi-monitor span.
+    /// Sizes the window to the primary monitor. Secondary displays stay uncovered by design:
+    /// a staging machine keeps its projector / LED-wall feed clean while the operator display
+    /// shows the lock badge. Windows always places the primary at (0, 0).
     /// </summary>
     private void PositionToVirtualDesktop()
     {
-        double vLeft = SystemParameters.VirtualScreenLeft;
-        double vTop = SystemParameters.VirtualScreenTop;
-        double vWidth = SystemParameters.VirtualScreenWidth;
-        double vHeight = SystemParameters.VirtualScreenHeight;
+        var coverage = OverlayCoverage.PrimaryOnly(
+            SystemParameters.VirtualScreenLeft,
+            SystemParameters.VirtualScreenTop,
+            SystemParameters.VirtualScreenWidth,
+            SystemParameters.VirtualScreenHeight,
+            SystemParameters.PrimaryScreenWidth,
+            SystemParameters.PrimaryScreenHeight);
 
-        // Degenerate metrics (no display attached) — fall back to the primary screen.
-        if (vWidth <= 0 || vHeight <= 0)
-        {
-            vLeft = 0;
-            vTop = 0;
-            vWidth = SystemParameters.PrimaryScreenWidth;
-            vHeight = SystemParameters.PrimaryScreenHeight;
-        }
+        // Degenerate metrics: keep the last known geometry rather than collapsing to nothing.
+        if (!coverage.IsUsable)
+            return;
 
-        Left = vLeft;
-        Top = vTop;
-        Width = vWidth;
-        Height = vHeight;
+        Left = coverage.Left;
+        Top = coverage.Top;
+        Width = coverage.Width;
+        Height = coverage.Height;
 
-        // The primary monitor's origin is (0, 0) in desktop coordinates; the badge's own
-        // centering centers it on the virtual desktop, so translate the difference in DIPs.
-        double primaryCenterX = SystemParameters.PrimaryScreenWidth / 2.0;
-        double primaryCenterY = SystemParameters.PrimaryScreenHeight / 2.0;
-        BadgeOffset.X = primaryCenterX - (vLeft + vWidth / 2.0);
-        BadgeOffset.Y = primaryCenterY - (vTop + vHeight / 2.0);
+        // The window now covers exactly the primary monitor, so the badge's own centering
+        // lands on the primary without any offset.
+        BadgeOffset.X = 0;
+        BadgeOffset.Y = 0;
     }
 }
