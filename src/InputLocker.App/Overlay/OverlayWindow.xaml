@@ -1,0 +1,80 @@
+<Window x:Class="InputLocker.App.Overlay.OverlayWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Input Locker"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="#FF0A0F1A"
+        Topmost="True"
+        ShowInTaskbar="False"
+        Focusable="False"
+        ResizeMode="NoResize"
+        WindowStartupLocation="Manual"
+        Left="0"
+        Top="0">
+    <Grid>
+        <!-- Optional operator background image, behind the tint and the badge. UniformToFill so
+             an arbitrary image aspect never letterboxes the screen. Empty Source (no wallpaper
+             configured) renders nothing. -->
+        <Image x:Name="WallpaperImage"
+               Stretch="UniformToFill"
+               HorizontalAlignment="Center"
+               VerticalAlignment="Center"
+               SnapsToDevicePixels="True"/>
+
+        <!-- The dim layer. Its opacity is the single overlay control: 0 = fully transparent,
+             255 = opaque (the brush colour is fully opaque, so the slider is the actual
+             coverage rather than one factor in a product). Kept separate from the window so
+             the badge stays legible at any setting. -->
+        <Rectangle x:Name="TintLayer"
+                   Fill="#FF0A0F1A"
+                   IsHitTestVisible="False"/>
+
+        <!-- Centered lock badge. Carries over the legacy prototype's palette. The window covers
+             the primary monitor only, so ordinary centering lands the badge there. -->
+        <Border HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Background="#EE0F172A"
+                BorderBrush="#6638BDF8"
+                BorderThickness="1.5"
+                CornerRadius="16"
+                Padding="32,24"
+                Width="460">
+            <Border.Effect>
+                <DropShadowEffect Color="#000000" BlurRadius="25" ShadowDepth="4" Opacity="0.5"/>
+            </Border.Effect>
+            <Border.RenderTransform>
+                <!-- Kept at zero: the window already covers exactly the primary monitor.
+                     Retained so geometry changes have one place to nudge the badge. -->
+                <TranslateTransform x:Name="BadgeOffset"/>
+            </Border.RenderTransform>
+            <StackPanel HorizontalAlignment="Center">
+                <TextBlock Text="🔒"
+                           FontSize="42"
+                           HorizontalAlignment="Center"
+                           Margin="0,0,0,12"/>
+                <TextBlock Text="INPUT LOCKER ACTIVE"
+                           Foreground="#FFFFFF"
+                           FontSize="18"
+                           FontWeight="Bold"
+                           HorizontalAlignment="Center"
+                           Margin="0,0,0,6"/>
+                <TextBlock Text="Background media engines running • Hardware input swallowed"
+                           Foreground="#94A3B8"
+                           FontSize="12"
+                           HorizontalAlignment="Center"
+                           TextWrapping="Wrap"
+                           TextAlignment="Center"
+                           Margin="0,0,0,16"/>
+                <Border Background="#1E293B" CornerRadius="8" Padding="12,8">
+                    <TextBlock x:Name="UnlockHint"
+                               Text="Press Ctrl + Alt + Shift + U to unlock"
+                               Foreground="#38BDF8"
+                               FontWeight="SemiBold"
+                               FontSize="13"
+                               HorizontalAlignment="Center"/>
+                </Border>
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>
