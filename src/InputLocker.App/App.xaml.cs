@@ -3,12 +3,14 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Media;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using InputLocker.App.Overlay;
 using InputLocker.App.UI;
 using InputLocker.Core.Engine;
 using InputLocker.Core.Hooks;
 using InputLocker.Core.Settings;
+using InputLocker.Core.Telemetry;
 
 namespace InputLocker.App;
 
@@ -45,6 +47,8 @@ public partial class App : System.Windows.Application
 
     // Single instance of the settings window; reused (never stacked) across opens.
     private SettingsWindow? _settingsWindow;
+
+    private AptabaseTelemetry? _telemetry;
 
     private bool _passwordDialogOpen;
 
@@ -134,9 +138,10 @@ public partial class App : System.Windows.Application
         // first real lock is immediate (no window-creation hitch behind the lock).
         _overlay = new OverlayWindow
         {
-            OverlayOpacity = Math.Clamp(_settings.Alpha / 255.0, 0.0, 1.0),
+            OverlayOpacity = OverlayTint.OpacityFromAlpha(_settings.Alpha),
         };
         _overlay.SetUnlockHint(_settings.UnlockHotkey);
+        _overlay.SetWallpaper(_settings.Wallpaper);
         _overlay.Prewarm();
 
         _tray = new TrayIcon(
@@ -160,6 +165,8 @@ public partial class App : System.Windows.Application
 
         _hooks.Install();
 
+        StartTelemetry();
+
         // Autostart should land in the tray; a normal launch also stays in the tray (Settings is
         // opened on demand from the tray menu or a second launch).
         if (_settings.LockOnLaunch)
@@ -168,6 +175,53 @@ public partial class App : System.Windows.Application
             Dispatcher.BeginInvoke(
                 () => _engine?.Lock(),
                 System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        }
+    }
+
+    // ---- Telemetry ---------------------------------------------------------
+
+    /// <summary>
+    /// Fires anonymous Aptabase startup analytics when opted in. Runs entirely off the UI thread
+    /// with a 3.5 s timeout; every failure (including offline) is swallowed. Never blocks startup.
+    /// </summary>
+    private void StartTelemetry()
+    {
+        if (_settings is null || !_settings.TelemetryEnabled)
+            return;
+
+        try
+        {
+            _telemetry = new AptabaseTelemetry(isMicrosoftStore: AppInfo.IsMicrosoftStore());
+            string version = AppInfo.VersionString();
+            bool alreadyRecorded = _settings.InstallRecorded;
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    bool recorded = await _telemetry.RecordStartupAsync(version, alreadyRecorded).ConfigureAwait(false);
+                    if (recorded && !alreadyRecorded)
+                    {
+                        _settings.InstallRecorded = true;
+                        try
+                        {
+                            _settingsStore?.Save(_settings);
+                        }
+                        catch (Exception)
+                        {
+                            // Persisting the one-time flag is best effort.
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                    // Telemetry must never surface an error.
+                }
+            });
+        }
+        catch (Exception)
+        {
+            // Construction failure (e.g. no network stack) is irrelevant to the app.
         }
     }
 
@@ -479,6 +533,14 @@ public partial class App : System.Windows.Application
         try
         {
             _tray?.Dispose();
+        }
+        catch (Exception)
+        {
+        }
+
+        try
+        {
+            _telemetry?.Dispose();
         }
         catch (Exception)
         {

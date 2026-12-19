@@ -27,5 +27,6 @@
     <Resource Include="Assets\tray_locked.png" />
     <Resource Include="Assets\tray_unlocked.png" />
     <Resource Include="Assets\app.ico" />
+    <Resource Include="Assets\logo.png" />
   </ItemGroup>
 </Project>

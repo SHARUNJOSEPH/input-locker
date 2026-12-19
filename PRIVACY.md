@@ -1,26 +1,50 @@
 # Privacy Policy & Telemetry Commitment
 
-**Effective Date**: September 2026  
+**Effective Date**: December 2026  
 **Applicability**: All releases of Input Locker
 
-## Enterprise Zero-Telemetry Guarantee
+## Our Privacy Commitment
 
-Input Locker is built from the ground up to respect user confidentiality, operational security, and production privacy in mission-critical staging environments.
+Input Locker is built to respect user confidentiality, operational security, and production privacy in mission-critical staging environments.
 
-### 1. No Telemetry or Analytics
-- **Zero Analytics**: Input Locker does **not** collect, store, or transmit telemetry, usage analytics, crash metrics, or diagnostic data.
-- **Zero Identification**: No device IDs, MAC addresses, machine names, or user identities are gathered or logged.
-- **No Keystroke Logging**: Keystrokes are intercepted exclusively in memory to evaluate the unlock hotkey or password entry. No keystrokes are ever logged, cached to disk, or transmitted over any network socket.
+### 1. Anonymous Usage Analytics (Aptabase) — opt-out
 
-### 2. Offline-First & Network Behavior
-- **100% Offline Capable**: Input Locker does not require an active internet connection to execute any core feature (input suppression, wallpaper rendering, cursor locking, password verification).
-- **Update Checks**: If automatic update checking is enabled, the application contacts the public GitHub Releases endpoint via standard HTTPS GET. The only information sent is the standard User-Agent header (InputLocker/<version>). No personal, network, or hardware identifiers are transmitted. If the host machine is disconnected or offline, update checks terminate immediately and silently without retrying or delaying app performance.
-- **Show Control Ports**: Optional OSC (UDP) and TCP command interfaces operate entirely within the local staging subnet or loopback interface (127.0.0.1). No outbound external calls are made.
+Input Locker sends **anonymous, aggregate** usage analytics to [Aptabase](https://aptabase.com) so we can see roughly how many installs exist and which versions are in use.
 
-### 3. Local Data Storage
-- Configuration and settings are stored locally on the user machine in %APPDATA%\InputLocker\config.json.
-- Unlock passwords are stored exclusively as non-reversible salted cryptographic hashes (PBKDF2-HMAC-SHA256).
+**What is sent** (one short HTTPS POST per launch, at most):
+
+| Field | Example | Notes |
+|---|---|---|
+| `eventName` | `app_installed` / `app_started` | `app_installed` is sent once per install |
+| `timestamp` | `2026-12-19T12:00:00.000000Z` | UTC |
+| `sessionId` | random GUID | Fresh per launch; not stored on disk |
+| `systemProps.osName` | `Windows` | |
+| `systemProps.osVersion` | `10.0.xxxxx` | Windows build number only |
+| `systemProps.deviceModel` | `AMD64` | Processor architecture only |
+| `systemProps.locale` | `en-US` | |
+| `systemProps.appVersion` | `1.0.0` | |
+| `props.source` | `github` or `microsoft_store` | Install channel |
+| `props.version` | `1.0.0` | |
+
+**What is never sent**:
+- No keystrokes, passwords, hotkey combinations, or anything typed into the app.
+- No device IDs, MAC addresses, machine names, usernames, email addresses, IP addresses, or file paths.
+- No settings contents, wallpaper images, or window/password state.
+
+**Opt-out**: Settings → Behavior → *Send anonymous usage analytics*. Turning it off stops all analytics immediately; no further requests are made. Core features work identically either way.
+
+**Offline-safe**: the request runs in the background with a 3.5 s timeout. When the machine is offline or the endpoint is unreachable, the request is silently dropped and retried never. Analytics can never slow down or crash the app.
+
+### 2. No Keystroke Logging
+Keystrokes are intercepted exclusively in memory to evaluate the unlock hotkey, the emergency Esc sequence, or password entry. No keystrokes are ever logged, cached to disk, or transmitted over any network socket.
+
+### 3. Offline-First
+Input Locker does not require an active internet connection to execute any core feature (input suppression, wallpaper rendering, cursor locking, password verification). Apart from the opt-out analytics above, the app makes no outbound network requests.
+
+### 4. Local Data Storage
+- Settings are stored locally at `%APPDATA%\InputLocker\settings.json`.
+- Unlock passwords are stored exclusively as non-reversible salted cryptographic hashes (PBKDF2-HMAC-SHA256, 100,000 iterations).
 - All configuration data remains strictly on the local filesystem and is never synchronized to cloud servers by Input Locker.
 
-### 4. Enterprise & AV Show Compliance
-Input Locker complies with strict data sovereignty and enterprise isolation requirements typical of live entertainment, government presentations, medical AV systems, and defense industry staging environments.
+### 5. Enterprise & AV Show Compliance
+For deployments that must not generate any outbound analytics traffic, turn the analytics checkbox off and, if needed, block `us.aptabase.com` at the firewall. Locker functions are unaffected.
