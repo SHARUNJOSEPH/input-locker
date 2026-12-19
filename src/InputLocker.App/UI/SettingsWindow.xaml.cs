@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using InputLocker.Core.Engine;
 using InputLocker.Core.Hooks;
 using InputLocker.Core.Settings;
 
@@ -57,6 +58,9 @@ public partial class SettingsWindow : Window
     private string _stagedHash;
     private string _stagedSalt;
 
+    // Wallpaper staged in memory; assigned to the live settings only on Save.
+    private string _stagedWallpaper;
+
     // True while any hotkey field is capturing; the live bindings are neutralised then.
     private bool _captureActive;
 
@@ -87,6 +91,7 @@ public partial class SettingsWindow : Window
 
         _stagedHash = settings.PasswordHash;
         _stagedSalt = settings.PasswordSalt;
+        _stagedWallpaper = settings.Wallpaper;
 
         InitializeComponent();
 
@@ -98,9 +103,11 @@ public partial class SettingsWindow : Window
         AudioFeedbackCheck.IsChecked = settings.AudioFeedback;
         TouchpadsCheck.IsChecked = settings.TouchpadsEnabled;
         AutostartCheck.IsChecked = settings.Autostart;
+        TelemetryCheck.IsChecked = settings.TelemetryEnabled;
 
         UpdateOpacityLabel();
         UpdatePasswordStatus();
+        UpdateWallpaperStatus();
 
         // If the window is closed while a field is capturing (Esc, tray, lock-driven close),
         // make sure the real hotkeys are put back — otherwise they would stay neutralised.
@@ -259,6 +266,61 @@ public partial class SettingsWindow : Window
             : (Brush)FindResource("TextMuted");
     }
 
+    // ---- About / credits ---------------------------------------------------
+
+    private void OnAboutClick(object sender, RoutedEventArgs e)
+    {
+        // Single instance, owned by this window so it centres over Settings and closes with it.
+        var about = new AboutWindow { Owner = this };
+        about.ShowDialog();
+    }
+
+    // ---- Wallpaper ---------------------------------------------------------
+
+    private void OnChooseWallpaperClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Choose a lock screen background",
+            Filter = "Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif|All files|*.*",
+            CheckFileExists = true,
+        };
+
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        string path = dialog.FileName;
+        string? reason = WallpaperPolicy.DescribeRejection(path);
+        if (reason != null)
+        {
+            ShowError(reason);
+            return;
+        }
+
+        _stagedWallpaper = path;
+        ClearError();
+        UpdateWallpaperStatus();
+    }
+
+    private void OnClearWallpaperClick(object sender, RoutedEventArgs e)
+    {
+        _stagedWallpaper = "";
+        ClearError();
+        UpdateWallpaperStatus();
+    }
+
+    private void UpdateWallpaperStatus()
+    {
+        bool hasImage = !string.IsNullOrWhiteSpace(_stagedWallpaper);
+        WallpaperStatusText.Text = hasImage
+            ? _stagedWallpaper
+            : "No image selected — showing the plain tint.";
+        WallpaperStatusText.Foreground = hasImage
+            ? (Brush)FindResource("TextPrimary")
+            : (Brush)FindResource("TextMuted");
+        WallpaperStatusText.ToolTip = hasImage ? _stagedWallpaper : null;
+    }
+
     // ---- Save / Cancel -----------------------------------------------------
 
     private void OnSaveClick(object sender, RoutedEventArgs e)
@@ -320,6 +382,8 @@ public partial class SettingsWindow : Window
             UnlockHotkey = unlockBinding.ToString(),
             PasswordHash = _stagedHash,
             PasswordSalt = _stagedSalt,
+            Wallpaper = _stagedWallpaper,
+            TelemetryEnabled = TelemetryCheck.IsChecked == true,
         };
 
         // The registry entry is a side effect outside the settings file. Apply it first; if the
@@ -377,6 +441,8 @@ public partial class SettingsWindow : Window
         _settings.UnlockHotkey = updated.UnlockHotkey;
         _settings.PasswordHash = updated.PasswordHash;
         _settings.PasswordSalt = updated.PasswordSalt;
+        _settings.Wallpaper = updated.Wallpaper;
+        _settings.TelemetryEnabled = updated.TelemetryEnabled;
 
         // Apply immediately: hook bindings, overlay opacity and unlock hint, and the live
         // touchpad-blocking flag (takes effect from the next lock; engine collaborators are
@@ -387,8 +453,9 @@ public partial class SettingsWindow : Window
 
         if (_overlay is not null)
         {
-            _overlay.OverlayOpacity = Math.Clamp(alpha / 255.0, 0.0, 1.0);
+            _overlay.OverlayOpacity = OverlayTint.OpacityFromAlpha(alpha);
             _overlay.SetUnlockHint(_settings.UnlockHotkey);
+            _overlay.SetWallpaper(_settings.Wallpaper);
         }
 
         // Shown modeless (Show(), not ShowDialog()), so DialogResult is not settable here.
