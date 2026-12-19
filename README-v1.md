@@ -127,10 +127,21 @@ in-process and re-enabled on unlock.
   those paths are owned by the OS, and a user-mode locker cannot reliably block them.
   This is a staging/isolation tool, not a Windows session-lock replacement.
 
+## Software updates
+
+Open **Settings → “!”** → **Check for Updates**. The About window compares your build
+against the latest GitHub release (`SHARUNJOSEPH/input-locker`), shows the release notes,
+and offers **Install & Restart** when a newer version exists. Updates are downloaded to
+`%TEMP%`, verified as HTTPS, copied over the installed exe by a one-shot script, and the
+app relaunches (without re-locking). Auto-check on launch is on by default and can be
+turned off in **Settings → Behavior**.
+
+Microsoft Store installs are updated by the Store itself and are shown a "managed by the
+Store" message instead.
+
 ## Not included
 
 - Network control (OSC / TCP remote).
 - Internationalization (i18n / UI localization).
-- In-app auto-update.
 - Multi-monitor overlay coverage (the lock layer covers the primary display only, by
   design).

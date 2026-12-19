@@ -104,6 +104,7 @@ public partial class SettingsWindow : Window
         TouchpadsCheck.IsChecked = settings.TouchpadsEnabled;
         AutostartCheck.IsChecked = settings.Autostart;
         TelemetryCheck.IsChecked = settings.TelemetryEnabled;
+        AutoCheckUpdatesCheck.IsChecked = settings.AutoCheckUpdates;
 
         UpdateOpacityLabel();
         UpdatePasswordStatus();
@@ -384,6 +385,7 @@ public partial class SettingsWindow : Window
             PasswordSalt = _stagedSalt,
             Wallpaper = _stagedWallpaper,
             TelemetryEnabled = TelemetryCheck.IsChecked == true,
+            AutoCheckUpdates = AutoCheckUpdatesCheck.IsChecked == true,
         };
 
         // The registry entry is a side effect outside the settings file. Apply it first; if the
@@ -443,6 +445,7 @@ public partial class SettingsWindow : Window
         _settings.PasswordSalt = updated.PasswordSalt;
         _settings.Wallpaper = updated.Wallpaper;
         _settings.TelemetryEnabled = updated.TelemetryEnabled;
+        _settings.AutoCheckUpdates = updated.AutoCheckUpdates;
 
         // Apply immediately: hook bindings, overlay opacity and unlock hint, and the live
         // touchpad-blocking flag (takes effect from the next lock; engine collaborators are

@@ -61,6 +61,9 @@ public sealed class AppSettings
     /// <summary>True once the one-time anonymous install ping has been recorded.</summary>
     public bool InstallRecorded { get; set; }
 
+    /// <summary>Check GitHub Releases for a newer version on launch (offline-safe).</summary>
+    public bool AutoCheckUpdates { get; set; } = true;
+
     /// <summary>True when a password has been configured. Not persisted.</summary>
     [JsonIgnore]
     public bool HasPassword => !string.IsNullOrEmpty(PasswordHash);

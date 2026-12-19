@@ -311,6 +311,10 @@
                               Content="Send anonymous usage analytics (offline-safe, no personal data)"
                               Style="{StaticResource CheckOption}"
                               Checked="OnFieldChanged" Unchecked="OnFieldChanged"/>
+                    <CheckBox x:Name="AutoCheckUpdatesCheck"
+                              Content="Check for updates on launch (offline-safe)"
+                              Style="{StaticResource CheckOption}"
+                              Checked="OnFieldChanged" Unchecked="OnFieldChanged"/>
                     <TextBlock Style="{StaticResource Hint}"
                                Text="Takes effect on the next lock. Launch at startup registers a logon task so the app can start elevated. Analytics are anonymous and never include keystrokes, passwords or machine identifiers."/>
                 </StackPanel>
