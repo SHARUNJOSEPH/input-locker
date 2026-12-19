@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.3.0] - 2026-12-19
+
+### Changed
+- **Native rewrite**: Input Locker now ships as a single self-contained `InputLocker.exe` built from `src/InputLocker.App` (.NET 8 / WPF). It is a `WinExe` (`WINDOWS_GUI` subsystem), so it can never open a console window; the elevated PowerShell helper of the Python build is gone (`src/input_locker/` and `dotnet/InputLocker/` remain as legacy reference).
+- **One elevation boundary**: the exe carries a `requireAdministrator` manifest. Touchpad blocking runs in-process through SetupAPI; no scheduled-task helper, no `.ps1`, no per-lock UAC prompt.
+- **Overlay covers the primary monitor only**; a secondary display stays clean.
+- **Overlay opacity** is a single control again (window opacity × tint alpha was applied twice and made the lock layer nearly invisible at the default). Default is 90%.
+
+### Added
+- **About & credits window**, opened from a red “!” button in the top-right of Settings (creator card, project links, version, license).
+- **Wallpaper**: choose an image to show behind the lock badge on the primary monitor.
+- **Emergency unlock path**: press Esc four times quickly while locked to reach the same password-gated unlock prompt.
+- **Anonymous, opt-out analytics** (Aptabase): `app_installed` once and `app_started` per launch, carrying only app version, install channel, OS family and processor architecture; toggle in Settings; documented in `PRIVACY.md`.
+
+### Fixed
+- **Autostart** now registers a logon scheduled task (`\InputLocker\InputLockerAutoStart`, highest privileges). A `HKCU\Run` entry could not launch the elevated exe, so autostart never ran before.
+- **Lock hotkey** keydown/keyup is swallowed so it cannot toggle a focused app (e.g. a media app's F11 fullscreen).
+- **Password prompt** now forces itself foreground and keeps the desktop swallowed while open; the Esc emergency sequence and rapid-Unlock path are password-gated.
+- **Declaration of per-monitor DPI awareness** so cursor-clip rectangles agree with screen coordinates on scaled displays.
+- **Release pipeline**: `release.yml` builds the native v1 app via `build.ps1` (previously it built the legacy Python app via PyInstaller into `dist/InputLocker.exe`); `ci.yml` gains a `dotnet` build/test job.
+
 ## [0.2.12] - 2026-10-19
 
 ### Fixed

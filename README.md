@@ -1,8 +1,8 @@
 # Windows AV Staging Input Locker
 
-> ## ⚠️ This repository now ships **v1**, a native rewrite
+> ## ⚠️ This repository now ships **v0.3.0**, a native rewrite
 >
-> **v1 is a single self-contained `InputLocker.exe`** built from `src/InputLocker.App`
+> **v0.3.0 is a single self-contained `InputLocker.exe`** built from `src/InputLocker.App`
 > (.NET 8 / WPF). It runs elevated once, installs OS-level input hooks in-process,
 > and **can never open a console window** (PE subsystem = WINDOWS_GUI), which was the
 > failure mode in the Python build on some machines.
@@ -11,7 +11,7 @@
 > .\build.ps1            # -> dist\InputLocker.exe (self-contained, ~155 MB)
 > ```
 >
-> See **[README-v1.md](README-v1.md)** for the v1 build/run guide, hotkeys, settings
+> See **[README-v1.md](README-v1.md)** for the build/run guide, hotkeys, settings
 > and known limitations. The source lives in `src/InputLocker.Core` (hooks, engine,
 > device control, settings) and `src/InputLocker.App` (tray, overlay, settings UI),
 > with tests in `tests/InputLocker.Core.Tests` (`dotnet test`).

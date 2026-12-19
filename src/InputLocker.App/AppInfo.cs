@@ -10,7 +10,7 @@ namespace InputLocker.App;
 internal static class AppInfo
 {
     /// <summary>
-    /// The app's display version, e.g. "1.0.0", taken from the assembly's informational version
+    /// The app's display version, e.g. "0.3.0", taken from the assembly's informational version
     /// (the csproj &lt;Version&gt;) and falling back to the assembly version.
     /// </summary>
     public static Version ResolveVersion()
@@ -29,7 +29,7 @@ internal static class AppInfo
         return Assembly.GetExecutingAssembly().GetName().Version ?? new Version(1, 0, 0);
     }
 
-    /// <summary>The short version string used in analytics, e.g. "1.0.0".</summary>
+    /// <summary>The short version string used in analytics, e.g. "0.3.0".</summary>
     public static string VersionString()
     {
         Version v = ResolveVersion();

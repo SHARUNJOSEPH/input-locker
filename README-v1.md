@@ -1,7 +1,7 @@
-# Input Locker v1 (Windows)
+# Input Locker (Windows)
 
 Input Locker is a tray application that temporarily isolates keyboard and pointer
-input on a Windows show/AV machine, so only the restore path remains. v1 is a native
+input on a Windows show/AV machine, so only the restore path remains. This is a native
 C# / .NET 8 WPF rebuild that ships as **one self-contained `InputLocker.exe`** and can
 never open a console window (PE subsystem `WINDOWS_GUI`).
 
@@ -117,7 +117,7 @@ in-process and re-enabled on unlock.
 
 ## Known limitations
 
-- **v1 does not modify any lock-workstation policy.** It performs no registry
+- **Input Locker does not modify any lock-workstation policy.** It performs no registry
   writes for Win+L and leaves `DisableLockWorkstation` untouched. `Win+L` is handled
   entirely by Windows: it switches to the **secure desktop**, which a user-mode
   application cannot intercept. Treat Win+L like `Ctrl+Alt+Del` — use a physical key
@@ -127,7 +127,7 @@ in-process and re-enabled on unlock.
   those paths are owned by the OS, and a user-mode locker cannot reliably block them.
   This is a staging/isolation tool, not a Windows session-lock replacement.
 
-## Not included in v1
+## Not included
 
 - Network control (OSC / TCP remote).
 - Internationalization (i18n / UI localization).
