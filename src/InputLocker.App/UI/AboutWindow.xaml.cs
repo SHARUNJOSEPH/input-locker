@@ -164,12 +164,20 @@ public partial class AboutWindow : Window
         UpdateProgress.Value = 0;
         UpdateStatusText.Text = $"Downloading v{_available.LatestVersion}…";
 
-        string tempDir = Path.GetTempPath();
+        // Stage under ProgramData (administrators + SYSTEM can write; standard users only read)
+        // so a non-elevated process of the same user cannot swap the file between download and
+        // the elevated copy.
+        string stagingDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "InputLocker", "updates");
+        Directory.CreateDirectory(stagingDir);
+
         string extension = Path.GetExtension(_available.DownloadName);
         if (string.IsNullOrEmpty(extension))
             extension = ".exe";
-        string downloaded = Path.Combine(tempDir, $"InputLocker-Update-{DateTime.Now.Ticks}{extension}");
-        string scriptPath = Path.Combine(tempDir, $"InputLocker-apply-update-{DateTime.Now.Ticks}.bat");
+        string stamp = DateTime.Now.Ticks.ToString();
+        string downloaded = Path.Combine(stagingDir, $"InputLocker-Update-{stamp}{extension}");
+        string scriptPath = Path.Combine(stagingDir, $"InputLocker-apply-update-{stamp}.bat");
 
         try
         {
@@ -183,16 +191,16 @@ public partial class AboutWindow : Window
                 return;
             }
 
-            // Integrity gate: the download must match a hash in this build's manifest before
-            // anything is copied over the elevated exe. Unknown or mismatched assets fail
-            // closed — a tampered release, proxy or temp-file swap never gets installed.
+            // Integrity gate: the downloaded bytes must match the sha256 digest GitHub's
+            // release API reported for this asset. Missing/malformed digest or a mismatch
+            // fails closed and the file is discarded.
             string actualHash = UpdateService.ComputeFileSha256(downloaded);
-            if (!UpdateVerify.Verify(_available.TagName, _available.DownloadName, actualHash))
+            if (!UpdateVerify.VerifyDigest(_available.Digest, actualHash))
             {
                 try { File.Delete(downloaded); } catch (IOException) { }
                 UpdateStatusText.Text =
-                    "The downloaded update failed its integrity check and was discarded. " +
-                    "Reinstall manually from the GitHub release page.";
+                    "The downloaded update could not be verified (no valid digest, or the bytes " +
+                    "differ from the release). Discarded — download manually from the GitHub release page.";
                 return;
             }
 

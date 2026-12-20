@@ -98,8 +98,9 @@ public sealed class UpdateService : IDisposable
                 {
                     string name = a.TryGetProperty("name", out JsonElement n) ? n.GetString() ?? "" : "";
                     string dl = a.TryGetProperty("browser_download_url", out JsonElement d) ? d.GetString() ?? "" : "";
+                    string digest = a.TryGetProperty("digest", out JsonElement dg) ? dg.GetString() ?? "" : "";
                     if (!string.IsNullOrWhiteSpace(name) && !string.IsNullOrWhiteSpace(dl))
-                        assets.Add(new ReleaseAsset(name, dl));
+                        assets.Add(new ReleaseAsset(name, dl, digest));
                 }
 
                 asset = ReleaseAssetPicker.Pick(assets);
@@ -113,7 +114,8 @@ public sealed class UpdateService : IDisposable
                 releaseUrl,
                 notes,
                 asset?.DownloadUrl ?? "",
-                asset?.Name ?? "");
+                asset?.Name ?? "",
+                asset?.Digest ?? "");
         }
         catch (Exception)
         {

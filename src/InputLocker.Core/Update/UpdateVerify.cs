@@ -1,63 +1,66 @@
 namespace InputLocker.Core.Update;
 
 /// <summary>
-/// Verifies a downloaded update against a SHA-256 published out-of-band (in this repository's
-/// docs/releases/manifest), so a tampered GitHub release, a TLS-inspecting proxy, or a
-/// same-user swap of the temp file cannot get arbitrary code copied over the elevated exe.
+/// Verifies a downloaded update against the SHA-256 digest GitHub's release API reports for
+/// the asset (<c>assets[].digest</c>, e.g. <c>sha256:…</c>).
 /// </summary>
 /// <remarks>
-/// The manifest is compiled into the app at build time, so it is only as trustworthy as the
-/// binary that carries it — the point is that a *future* release's assets must hash-match
-/// the manifest that the *currently installed* build carries for that release's tag. A
-/// malicious new release cannot back-date a manifest into already-installed builds.
+/// <para>
+/// The digest is computed server-side by GitHub and returned over the same TLS-protected API
+/// call that lists the release. Checking the downloaded bytes against it catches a swapped or
+/// corrupted download (a same-user non-elevated process replacing the temp file, a proxy
+/// mutating the body) — the bytes actually written must match what the API said the asset is.
+/// </para>
+/// <para>
+/// It does <b>not</b> defend against a compromised GitHub account or a malicious maintainer:
+/// they control both the digest and the asset. That threat is out of scope for a self-update
+/// from your own release — the only real answer there is code-signing the release, which this
+/// project does not have. What this check does prevent is any *third party* on the path from
+/// swapping the file between "listed" and "stored".
+/// </para>
+/// <para>
+/// Missing, empty or malformed digests fail closed. Assets uploaded before GitHub introduced
+/// the digest field have none — such a release simply cannot be auto-installed; the UI falls
+/// back to the manual download link.
+/// </para>
 /// </remarks>
 public static class UpdateVerify
 {
-    /// <summary>
-    /// SHA-256 (hex, lowercase) of every release asset this build may install, keyed by
-    /// "<tag>|<asset name>". Unknown entries mean "cannot verify" and the install is refused.
-    /// </summary>
-    /// <remarks>
-    /// Entries are generated at release time by scripts in docs/releases/ and pasted here;
-    /// keep in sync with the manifest file of the same name.
-    /// </remarks>
-    public static IReadOnlyDictionary<string, string> KnownAssetHashes { get; } =
-        new Dictionary<string, string>
-        {
-            // v0.3.0 shipped before this verification existed; it is pinned here so a
-            // downgrade-style "update" targeting it cannot be silently installed.
-            ["v0.3.0|InputLocker.exe"] = "",
-            ["v0.3.0|InputLocker-Windows-x64.zip"] = "",
-            ["v0.3.0|InputLocker-v0.3.0-Windows-x64.zip"] = "",
-        };
+    private const string Prefix = "sha256:";
 
     /// <summary>
-    /// True when the tag+asset has an entry in the manifest (empty entries mean the asset
-    /// predates verification and must be treated as unverifiable).
+    /// True when <paramref name="actualSha256"/> (hex) equals the hash portion of
+    /// <paramref name="expectedDigest"/> (e.g. "sha256:abcd…"). Missing, non-sha256 or
+    /// malformed digests verify false — never fall back to accepting.
     /// </summary>
-    public static bool IsKnownAsset(string tag, string assetName) =>
-        IsKnownAssetWith(KnownAssetHashes, tag, assetName);
-
-    /// <inheritdoc cref="IsKnownAsset(string,string)"/>
-    public static bool IsKnownAssetWith(
-        IReadOnlyDictionary<string, string> hashes, string tag, string assetName) =>
-        hashes.ContainsKey($"{tag}|{assetName}");
-
-    /// <summary>
-    /// True when <paramref name="actualSha256"/> (hex) equals the manifest hash for the
-    /// tag+asset. Unknown or empty entries verify false — never fall back to accepting.
-    /// </summary>
-    public static bool Verify(string tag, string assetName, string actualSha256) =>
-        VerifyWith(KnownAssetHashes, tag, assetName, actualSha256);
-
-    /// <inheritdoc cref="Verify(string,string,string)"/>
-    public static bool VerifyWith(
-        IReadOnlyDictionary<string, string> hashes, string tag, string assetName, string actualSha256)
+    public static bool VerifyDigest(string? expectedDigest, string? actualSha256)
     {
-        if (!hashes.TryGetValue($"{tag}|{assetName}", out string? expected))
+        if (string.IsNullOrWhiteSpace(expectedDigest) || string.IsNullOrWhiteSpace(actualSha256))
             return false;
 
-        return !string.IsNullOrEmpty(expected) &&
-               string.Equals(expected, actualSha256, StringComparison.OrdinalIgnoreCase);
+        if (!expectedDigest.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        string expected = expectedDigest[Prefix.Length..].Trim();
+        string actual = actualSha256.Trim();
+
+        if (expected.Length != 64 || actual.Length != 64)
+            return false;
+        if (!IsHex(expected) || !IsHex(actual))
+            return false;
+
+        return string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsHex(string value)
+    {
+        foreach (char c in value)
+        {
+            bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+            if (!hex)
+                return false;
+        }
+
+        return true;
     }
 }

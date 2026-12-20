@@ -12,8 +12,8 @@ public class UpdateServiceTests
       "html_url": "https://github.com/SHARUNJOSEPH/input-locker/releases/tag/v0.3.1",
       "body": "Fix stuff",
       "assets": [
-        { "name": "InputLocker-Windows-x64.zip", "browser_download_url": "https://example.invalid/zip" },
-        { "name": "InputLocker.exe", "browser_download_url": "https://example.invalid/exe" }
+        { "name": "InputLocker-Windows-x64.zip", "browser_download_url": "https://example.invalid/zip", "digest": "sha256:aaaa" },
+        { "name": "InputLocker.exe", "browser_download_url": "https://example.invalid/exe", "digest": "sha256:bbbb" }
       ]
     }
     """;
@@ -42,6 +42,7 @@ public class UpdateServiceTests
         Assert.Equal("0.3.1", rel.LatestVersion);
         Assert.EndsWith(".exe", rel.DownloadName);
         Assert.Equal("https://example.invalid/exe", rel.DownloadUrl);
+        Assert.Equal("sha256:bbbb", rel.Digest);
     }
 
     [Fact]
