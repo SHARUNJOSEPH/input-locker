@@ -408,6 +408,17 @@ class TestWin32Overlay:
 class TestPyQtOverlay:
     """Tests for PyQt6 non-activating semi-transparent glass overlay."""
 
+    @pytest.fixture(autouse=True)
+    def _skip_without_desktop(self):
+        """PyQt6's offscreen QPA can block indefinitely on a headless CI runner.
+
+        The production app never runs this way; skip the whole class where there is no
+        interactive desktop (the same guard used by the focus tests in this file).
+        """
+        from tests.conftest import is_headless_environment
+        if is_headless_environment():
+            pytest.skip("Skipping PyQt overlay tests in headless environment without active desktop")
+
     def test_pyqt_overlay_creation_and_visibility(self):
         """Verifies PyQt6 overlay widget creation, show, and hide."""
         with PyQtOverlay() as overlay:
@@ -592,6 +603,9 @@ class TestOverlayManager:
     @pytest.mark.skipif(not PYQT6_AVAILABLE, reason="PyQt6 not installed")
     def test_overlay_manager_pyqt_backend(self):
         """Verifies OverlayManager with PyQt backend."""
+        from tests.conftest import is_headless_environment
+        if is_headless_environment():
+            pytest.skip("Skipping PyQt overlay test in headless environment without active desktop")
         with OverlayManager(backend="pyqt") as mgr:
             assert mgr.lock() is True
             assert mgr.is_overlay_visible() is True
