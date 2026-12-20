@@ -1,4 +1,6 @@
+using System.Net;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -9,12 +11,25 @@ namespace InputLocker.Core.Update;
 /// Checks GitHub Releases for a newer Input Locker build and downloads it.
 /// </summary>
 /// <remarks>
-/// HTTPS only; offline failures return null (never throw, never block the app). Store installs
-/// are told "managed by Microsoft Store" and offer no download. Strictly newer versions only.
+/// <para>
+/// HTTPS only, and only on GitHub-owned release hosts (<see cref="DownloadGuard"/>): the
+/// automatic redirect handler is disabled so an https→http or cross-host redirect hop
+/// cannot bypass the scheme/host checks. Offline failures return null (never throw, never
+/// block the app). Store installs are told "managed by Microsoft Store" and offer no
+/// download. Strictly newer versions only.
+/// </para>
+/// <para>
+/// Downloads carry no built-in integrity proof, so the caller must verify the file (e.g.
+/// against a hash published out-of-band) before executing it — see
+/// <see cref="ComputeFileSha256"/> and <c>UpdateVerify"/>.
+/// </para>
 /// </remarks>
 public sealed class UpdateService : IDisposable
 {
     public const string DefaultRepo = "SHARUNJOSEPH/input-locker";
+
+    /// <summary>Maximum redirects followed, each re-validated against <see cref="DownloadGuard"/>.</summary>
+    private const int MaxRedirects = 5;
 
     private readonly HttpClient _http;
     private readonly string _repo;
@@ -22,8 +37,15 @@ public sealed class UpdateService : IDisposable
     public UpdateService(string repo = DefaultRepo, HttpMessageHandler? handler = null)
     {
         _repo = repo;
-        _http = handler is null ? new HttpClient() : new HttpClient(handler);
-        _http.Timeout = TimeSpan.FromSeconds(15);
+        // AllowAutoRedirect must stay off: the default handler follows cross-host and
+        // https→http redirects, which would defeat DownloadGuard's per-URL validation.
+        // A null handler maps to the platform default via HttpClientHandler, so wrap one
+        // level down and never pass null to the delegating handler.
+        HttpMessageHandler inner = handler ?? new HttpClientHandler();
+        _http = new HttpClient(new NoCrossHostRedirectHandler(inner), disposeHandler: true)
+        {
+            Timeout = TimeSpan.FromSeconds(15),
+        };
         _http.DefaultRequestHeaders.Add("Accept", "application/vnd.github.v3+json");
     }
 
@@ -100,7 +122,8 @@ public sealed class UpdateService : IDisposable
     }
 
     /// <summary>
-    /// Downloads <paramref name="downloadUrl"/> (https only) to <paramref name="destination"/>.
+    /// Downloads <paramref name="downloadUrl"/> to <paramref name="destination"/>. The URL and
+    /// every redirect hop must pass <see cref="DownloadGuard"/> (https + GitHub release host).
     /// <paramref name="progress"/> receives 0..1. Returns true on success. Never throws.
     /// </summary>
     public async Task<bool> DownloadAsync(
@@ -111,19 +134,18 @@ public sealed class UpdateService : IDisposable
     {
         try
         {
-            if (!Uri.TryCreate(downloadUrl, UriKind.Absolute, out Uri? uri) ||
-                !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            if (!DownloadGuard.IsAllowedUrl(downloadUrl))
                 return false;
 
             using HttpResponseMessage response =
-                await _http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                await _http.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                     .ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
                 return false;
 
             long total = response.Content.Headers.ContentLength ?? 0;
             await using Stream input = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-            await using FileStream output = new(destination, FileMode.Create, FileAccess.Write, FileShare.None);
+            await using FileStream output = new(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
 
             byte[] buffer = new byte[81920];
             long received = 0;
@@ -145,5 +167,59 @@ public sealed class UpdateService : IDisposable
         }
     }
 
+    /// <summary>SHA-256 of a file, hex-encoded. For verifying a download against a published hash.</summary>
+    public static string ComputeFileSha256(string path)
+    {
+        using FileStream stream = File.OpenRead(path);
+        byte[] hash = SHA256.HashData(stream);
+        return Convert.ToHexString(hash).ToLowerInvariant();
+    }
+
     public void Dispose() => _http.Dispose();
+
+    /// <summary>
+    /// Wraps an inner handler and replaces automatic redirect following with a guarded loop:
+    /// every Location hop is re-validated against <see cref="DownloadGuard"/> (https scheme +
+    /// GitHub release host) before being followed, so a redirect cannot downgrade the transport
+    /// or jump to an attacker-controlled host.
+    /// </summary>
+    private sealed class NoCrossHostRedirectHandler(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            HttpResponseMessage response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+
+            int hops = 0;
+            while (response.StatusCode is HttpStatusCode.Redirect
+                       or HttpStatusCode.RedirectMethod
+                       or HttpStatusCode.RedirectKeepVerb
+                   && response.Headers.Location is not null)
+            {
+                if (++hops > MaxRedirects)
+                {
+                    response.Dispose();
+                    throw new HttpRequestException("Too many update-download redirects.");
+                }
+
+                Uri next = response.Headers.Location;
+                if (!next.IsAbsoluteUri)
+                    next = new Uri(request.RequestUri!, next);
+
+                if (!DownloadGuard.IsAllowedUrl(next.AbsoluteUri))
+                {
+                    response.Dispose();
+                    throw new HttpRequestException(
+                        $"Update download redirected to a disallowed host ('{next.Host}').");
+                }
+
+                using HttpRequestMessage follow = new(HttpMethod.Get, next);
+                HttpResponseMessage previous = response;
+                response = await base.SendAsync(follow, cancellationToken).ConfigureAwait(false);
+                previous.Dispose();
+            }
+
+            return response;
+        }
+    }
 }

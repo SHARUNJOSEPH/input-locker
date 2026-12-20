@@ -183,15 +183,29 @@ public partial class AboutWindow : Window
                 return;
             }
 
+            // Integrity gate: the download must match a hash in this build's manifest before
+            // anything is copied over the elevated exe. Unknown or mismatched assets fail
+            // closed — a tampered release, proxy or temp-file swap never gets installed.
+            string actualHash = UpdateService.ComputeFileSha256(downloaded);
+            if (!UpdateVerify.Verify(_available.TagName, _available.DownloadName, actualHash))
+            {
+                try { File.Delete(downloaded); } catch (IOException) { }
+                UpdateStatusText.Text =
+                    "The downloaded update failed its integrity check and was discarded. " +
+                    "Reinstall manually from the GitHub release page.";
+                return;
+            }
+
             string targetExe = Environment.ProcessPath ?? "";
-            if (string.IsNullOrWhiteSpace(targetExe) || string.IsNullOrWhiteSpace(targetExe))
+            if (string.IsNullOrWhiteSpace(targetExe))
             {
                 UpdateStatusText.Text = "Could not locate this executable to replace.";
                 return;
             }
 
             string script = UpdateApplyScript.Build(Environment.ProcessId, downloaded, targetExe, scriptPath);
-            await File.WriteAllTextAsync(scriptPath, script, System.Text.Encoding.Default);
+            // ASCII is what cmd.exe can read reliably regardless of the system codepage.
+            await File.WriteAllTextAsync(scriptPath, script, System.Text.Encoding.ASCII);
 
             UpdateStatusText.Text = "Installing update and restarting…";
             Process.Start(new ProcessStartInfo("cmd.exe", $"/c \"{scriptPath}\"")
