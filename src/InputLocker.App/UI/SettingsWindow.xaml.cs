@@ -103,8 +103,6 @@ public partial class SettingsWindow : Window
         AudioFeedbackCheck.IsChecked = settings.AudioFeedback;
         TouchpadsCheck.IsChecked = settings.TouchpadsEnabled;
         AutostartCheck.IsChecked = settings.Autostart;
-        TelemetryCheck.IsChecked = settings.TelemetryEnabled;
-        AutoCheckUpdatesCheck.IsChecked = settings.AutoCheckUpdates;
 
         UpdateOpacityLabel();
         UpdatePasswordStatus();
@@ -272,7 +270,9 @@ public partial class SettingsWindow : Window
     private void OnAboutClick(object sender, RoutedEventArgs e)
     {
         // Single instance, owned by this window so it centres over Settings and closes with it.
-        var about = new AboutWindow { Owner = this };
+        // It shares the settings store and live settings so its preferences toggles apply
+        // immediately — they are owned by About, not by this window.
+        var about = new AboutWindow(_store, _settings) { Owner = this };
         about.ShowDialog();
     }
 
@@ -384,8 +384,9 @@ public partial class SettingsWindow : Window
             PasswordHash = _stagedHash,
             PasswordSalt = _stagedSalt,
             Wallpaper = _stagedWallpaper,
-            TelemetryEnabled = TelemetryCheck.IsChecked == true,
-            AutoCheckUpdates = AutoCheckUpdatesCheck.IsChecked == true,
+            // Owned by the About window now; preserve the live values across a Settings save.
+            TelemetryEnabled = _settings.TelemetryEnabled,
+            AutoCheckUpdates = _settings.AutoCheckUpdates,
         };
 
         // The registry entry is a side effect outside the settings file. Apply it first; if the

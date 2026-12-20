@@ -24,11 +24,24 @@ namespace InputLocker.App.UI;
 /// </remarks>
 public partial class AboutWindow : Window
 {
+    private readonly SettingsStore? _store;
+    private readonly AppSettings? _settings;
+
     private UpdateRelease? _available;
     private bool _busy;
+    private bool _loadingPreferences;
 
-    public AboutWindow()
+    public AboutWindow() : this(null, null)
     {
+    }
+
+    /// <param name="store">Persistence for the preferences toggles; null disables them.</param>
+    /// <param name="settings">The live settings instance the app holds.</param>
+    public AboutWindow(SettingsStore? store, AppSettings? settings)
+    {
+        _store = store;
+        _settings = settings;
+
         InitializeComponent();
 
         string version = AboutInfo.FormatVersion(AppInfo.ResolveVersion());
@@ -44,6 +57,46 @@ public partial class AboutWindow : Window
         CopyrightText.Text = AboutInfo.Copyright;
 
         LoadLogo();
+        LoadPreferences();
+    }
+
+    private void LoadPreferences()
+    {
+        _loadingPreferences = true;
+        try
+        {
+            bool hasSettings = _settings is not null;
+            TelemetryCheck.IsEnabled = hasSettings;
+            AutoCheckUpdatesCheck.IsEnabled = hasSettings;
+            TelemetryCheck.IsChecked = _settings?.TelemetryEnabled == true;
+            AutoCheckUpdatesCheck.IsChecked = _settings?.AutoCheckUpdates == true;
+        }
+        finally
+        {
+            _loadingPreferences = false;
+        }
+    }
+
+    /// <summary>
+    /// Persists the two About-owned preferences immediately (no Save button on this window),
+    /// and copies them onto the live settings the running app holds.
+    /// </summary>
+    private void OnAboutPreferenceChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loadingPreferences || _settings is null || _store is null)
+            return;
+
+        _settings.TelemetryEnabled = TelemetryCheck.IsChecked == true;
+        _settings.AutoCheckUpdates = AutoCheckUpdatesCheck.IsChecked == true;
+
+        try
+        {
+            _store.Save(_settings);
+        }
+        catch (Exception)
+        {
+            // A failed write must not crash the About window; the toggle still applies live.
+        }
     }
 
     private void LoadLogo()

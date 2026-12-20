@@ -31,7 +31,7 @@ Input Locker sends **anonymous, aggregate** usage analytics to [Aptabase](https:
 - No device IDs, MAC addresses, machine names, usernames, email addresses, IP addresses, or file paths.
 - No settings contents, wallpaper images, or window/password state.
 
-**Opt-out**: Settings → Behavior → *Send anonymous usage analytics*. Turning it off stops all analytics immediately; no further requests are made. Core features work identically either way.
+**Opt-out**: Settings → “!” (About) → *Send anonymous usage analytics*. Turning it off stops all analytics immediately; no further requests are made. Core features work identically either way.
 
 **Offline-safe**: the request runs in the background with a 3.5 s timeout. When the machine is offline or the endpoint is unreachable, the request is silently dropped and retried never. Analytics can never slow down or crash the app.
 
