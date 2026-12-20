@@ -22,9 +22,9 @@ Input Locker sends **anonymous, aggregate** usage analytics to [Aptabase](https:
 | `systemProps.osVersion` | `10.0.xxxxx` | Windows build number only |
 | `systemProps.deviceModel` | `AMD64` | Processor architecture only |
 | `systemProps.locale` | `en-US` | |
-| `systemProps.appVersion` | `0.3.2` | |
+| `systemProps.appVersion` | `0.3.3` | |
 | `props.source` | `github` or `microsoft_store` | Install channel |
-| `props.version` | `0.3.2` | |
+| `props.version` | `0.3.3` | |
 
 **What is never sent**:
 - No keystrokes, passwords, hotkey combinations, or anything typed into the app.
