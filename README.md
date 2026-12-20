@@ -8,7 +8,7 @@
 [![Downloads](https://img.shields.io/github/downloads/SHARUNJOSEPH/input-locker/total.svg?style=flat&color=success)](https://github.com/SHARUNJOSEPH/input-locker/releases)
 [![Roadmap](https://img.shields.io/badge/Roadmap-Releases%20%26%20Backlog-7C3AED.svg?logo=github)](https://github.com/users/SHARUNJOSEPH/projects/3)
 
-> ## ⚠️ v0.3.0 is a native rewrite
+> ## ⚠️ v0.3 is a native rewrite
 >
 > **Input Locker is now a single self-contained `InputLocker.exe`** built from
 > `src/InputLocker.App` (.NET 8 / WPF). It runs elevated once, installs OS-level input
@@ -23,14 +23,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.3.0/InputLocker.exe">
-    <img src="https://img.shields.io/badge/⬇️%20Download-Input%20Locker%20v0.3.0%20(exe)-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download Input Locker v0.3.0" />
+  <a href="https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.3.2/InputLocker.exe">
+    <img src="https://img.shields.io/badge/⬇️%20Download-Input%20Locker%20v0.3.2%20(exe)-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download Input Locker v0.3.2" />
   </a>
-  <a href="https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.3.0/InputLocker-Windows-x64.zip">
-    <img src="https://img.shields.io/badge/📦%20Download-Portable%20Zip%20(v0.3.0)-1E293B?style=for-the-badge&logo=windows&logoColor=white" alt="Download Portable Zip v0.3.0" />
+  <a href="https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.3.2/InputLocker-Windows-x64.zip">
+    <img src="https://img.shields.io/badge/📦%20Download-Portable%20Zip%20(v0.3.2)-1E293B?style=for-the-badge&logo=windows&logoColor=white" alt="Download Portable Zip v0.3.2" />
   </a>
   <a href="https://github.com/SHARUNJOSEPH/input-locker/releases">
-    <img src="https://img.shields.io/badge/🏷️%20All%20Releases-v0.3.0-312E81?style=for-the-badge&logo=github&logoColor=white" alt="All Releases" />
+    <img src="https://img.shields.io/badge/🏷️%20All%20Releases-v0.3.2-312E81?style=for-the-badge&logo=github&logoColor=white" alt="All Releases" />
   </a>
 </p>
 
@@ -54,13 +54,13 @@ rendering engines visible and running through a non-activating, semi-transparent
 
 ## 📥 Download & Install
 
-**Latest release: [v0.3.0](https://github.com/SHARUNJOSEPH/input-locker/releases/tag/v0.3.0)**
+**Latest release: [v0.3.2](https://github.com/SHARUNJOSEPH/input-locker/releases/tag/v0.3.2)**
 
 | Package | Format | Architecture | Download |
 | :--- | :---: | :---: | :--- |
-| **Input Locker Standalone** | `.exe` (self-contained) | Windows 10 / 11 x64 | [⬇️ **`InputLocker.exe` (v0.3.0)**](https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.3.0/InputLocker.exe) |
-| **Input Locker Portable Zip** | `.zip` | Windows 10 / 11 x64 | [📦 **`InputLocker-Windows-x64.zip` (v0.3.0)**](https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.3.0/InputLocker-Windows-x64.zip) |
-| **Versioned Portable Zip** | `.zip` | Windows 10 / 11 x64 | [📦 **`InputLocker-v0.3.0-Windows-x64.zip`**](https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.3.0/InputLocker-v0.3.0-Windows-x64.zip) |
+| **Input Locker Standalone** | `.exe` (self-contained) | Windows 10 / 11 x64 | [⬇️ **`InputLocker.exe` (v0.3.2)**](https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.3.2/InputLocker.exe) |
+| **Input Locker Portable Zip** | `.zip` | Windows 10 / 11 x64 | [📦 **`InputLocker-Windows-x64.zip` (v0.3.2)**](https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.3.2/InputLocker-Windows-x64.zip) |
+| **Versioned Portable Zip** | `.zip` | Windows 10 / 11 x64 | [📦 **`InputLocker-v0.3.2-Windows-x64.zip`**](https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.3.2/InputLocker-v0.3.2-Windows-x64.zip) |
 | **All versions & release notes** | Web | Any browser | [🏷️ **Browse all releases**](https://github.com/SHARUNJOSEPH/input-locker/releases) |
 
 **No runtime is required** — the exe is self-contained (.NET 8 bundled). Windows shows
@@ -109,12 +109,15 @@ low-level hooks and disable the touchpad). The app starts in the system tray.
 
 ## 🔁 In-App Updates
 
-- **Auto-check on launch** (Settings toggle, on by default): when a newer GitHub release
-  exists, a tray notification points to **Settings → “!” → Check for Updates**.
+- **Auto-check on launch** (toggle in **Settings → “!” (About) → Preferences**, on by
+  default): when a newer GitHub release exists, a tray notification points to
+  **Settings → “!” → Check for Updates**.
 - The About window shows the current build, latest release notes, and offers
   **Install & Restart** when a newer version exists.
-- The download is HTTPS-only, saved to `%TEMP%`, applied by a one-shot script after the
-  app exits, and the app relaunches with `--no-lock`.
+- The download is HTTPS-only (GitHub release hosts only, redirects re-validated), staged
+  in `%ProgramData%\InputLocker\updates`, checked against the SHA-256 digest GitHub reports
+  for the asset, applied by a one-shot script after the app exits, and the app relaunches
+  with `--no-lock`.
 - Microsoft Store installs are managed by the Store and are told so instead.
 - Release notes for each version live in [`docs/releases/`](docs/releases/).
 
@@ -164,7 +167,7 @@ Prerequisites: .NET 8 SDK, Windows 10/11 x64.
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
 # Optionally stamp a version
-.\build.ps1 -Version 0.3.1
+.\build.ps1 -Version 0.3.2
 
 # Run the unit tests
 dotnet test tests/InputLocker.Core.Tests -c Release
@@ -196,7 +199,7 @@ built exe is not a GUI-subsystem image.
 
 The previous Python application still lives under `src/input_locker/` and its installer
 and helpers under `installer/`, `packaging/` and `scripts/`. It had OSC/TCP show control,
-i18n and the Inno Setup installer; the v0.3.0 native rebuild intentionally drops those and
+i18n and the Inno Setup installer; the v0.3.0 native rewrite intentionally drops those and
 replaces the elevated PowerShell helper with in-process SetupAPI. The last Python release
 is **v0.2.12** ([release page](https://github.com/SHARUNJOSEPH/input-locker/releases/tag/v0.2.12)).
 
