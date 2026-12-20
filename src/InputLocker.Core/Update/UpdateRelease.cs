@@ -1,7 +1,7 @@
 namespace InputLocker.Core.Update;
 
-/// <summary>One GitHub release asset (name + download URL).</summary>
-public sealed record ReleaseAsset(string Name, string DownloadUrl);
+/// <summary>One GitHub release asset (name + download URL + server-computed digest, e.g. "sha256:…").</summary>
+public sealed record ReleaseAsset(string Name, string DownloadUrl, string Digest = "");
 
 /// <summary>Result of checking the latest GitHub release against the running build.</summary>
 public sealed record UpdateRelease(
@@ -12,7 +12,8 @@ public sealed record UpdateRelease(
     string ReleaseUrl,
     string ReleaseNotes,
     string DownloadUrl,
-    string DownloadName);
+    string DownloadName,
+    string Digest = "");
 
 /// <summary>
 /// Picks which release asset to download. The v1 release workflow publishes a standalone

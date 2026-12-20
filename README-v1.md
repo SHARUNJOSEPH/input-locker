@@ -131,10 +131,12 @@ in-process and re-enabled on unlock.
 
 Open **Settings → “!”** → **Check for Updates**. The About window compares your build
 against the latest GitHub release (`SHARUNJOSEPH/input-locker`), shows the release notes,
-and offers **Install & Restart** when a newer version exists. Updates are downloaded to
-`%TEMP%`, verified as HTTPS, copied over the installed exe by a one-shot script, and the
-app relaunches (without re-locking). Auto-check on launch is on by default and can be
-turned off in **Settings → Behavior**.
+and offers **Install & Restart** when a newer version exists. Updates are downloaded from
+GitHub only (redirects are re-validated on every hop), staged in
+`%ProgramData%\InputLocker\updates`, checked against the SHA-256 digest GitHub's release
+API reports for the asset, then copied over the installed exe by a one-shot script and
+the app relaunches (without re-locking). Auto-check on launch is on by default and can
+be turned off in **Settings → Behavior**.
 
 Microsoft Store installs are updated by the Store itself and are shown a "managed by the
 Store" message instead.
