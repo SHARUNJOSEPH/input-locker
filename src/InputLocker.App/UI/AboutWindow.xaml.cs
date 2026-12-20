@@ -27,8 +27,6 @@ public partial class AboutWindow : Window
     private readonly SettingsStore? _store;
     private readonly AppSettings? _settings;
 
-    private UpdateRelease? _available;
-    private bool _busy;
     private bool _loadingPreferences;
 
     public AboutWindow() : this(null, null)
@@ -58,6 +56,12 @@ public partial class AboutWindow : Window
 
         LoadLogo();
         LoadPreferences();
+
+        // Render whatever the app-lifetime update session currently holds (a download may be
+        // in flight from a previous About window), and follow its changes while we are open.
+        RenderUpdateState(UpdateSession.State);
+        UpdateSession.Changed += OnUpdateSessionChanged;
+        Closed += (_, _) => UpdateSession.Changed -= OnUpdateSessionChanged;
     }
 
     private void LoadPreferences()
@@ -148,142 +152,79 @@ public partial class AboutWindow : Window
     }
 
     // ---- Software update ---------------------------------------------------
+    // The update state lives in UpdateSession (app-lifetime), not on this window, so closing
+    // About mid-download does not lose the in-flight progress: reopening shows the running
+    // download instead of offering "Check for Updates" again.
 
-    private async void OnCheckUpdatesClick(object sender, RoutedEventArgs e)
+    private void OnCheckUpdatesClick(object sender, RoutedEventArgs e) => _ = UpdateSession.CheckAsync();
+
+    private void OnInstallUpdateClick(object sender, RoutedEventArgs e) => _ = UpdateSession.InstallAsync();
+
+    private void OnUpdateSessionChanged() => RenderUpdateState(UpdateSession.State);
+
+    private void RenderUpdateState(UpdateState state)
     {
-        if (_busy)
-            return;
+        UpdateState current = state;
+        bool inFlight = current.Phase is UpdatePhase.Checking or UpdatePhase.Downloading
+            or UpdatePhase.Verifying or UpdatePhase.Installing;
 
-        _busy = true;
-        CheckUpdatesButton.IsEnabled = false;
-        UpdateStatusText.Visibility = Visibility.Visible;
-        UpdateStatusText.Text = "Checking for updates…";
-        InstallUpdateButton.Visibility = Visibility.Collapsed;
+        CheckUpdatesButton.IsEnabled = !inFlight;
+        InstallUpdateButton.IsEnabled = !inFlight;
         UpdateProgress.Visibility = Visibility.Collapsed;
+        InstallUpdateButton.Visibility = Visibility.Collapsed;
+        UpdateStatusText.Visibility = Visibility.Visible;
 
-        try
+        switch (current.Phase)
         {
-            using var service = new UpdateService();
-            string version = AppInfo.VersionString();
-            UpdateRelease? release = await service.CheckForUpdateAsync(version, AppInfo.IsMicrosoftStore());
+            case UpdatePhase.Idle:
+                UpdateStatusText.Visibility = Visibility.Collapsed;
+                break;
 
-            if (release is null)
-            {
-                UpdateStatusText.Text = "Could not check for updates — offline or the release service is unreachable.";
-                return;
-            }
+            case UpdatePhase.Checking:
+                UpdateStatusText.Text = "Checking for updates…";
+                break;
 
-            if (AppInfo.IsMicrosoftStore())
-            {
-                UpdateStatusText.Text = "Updates are managed automatically by the Microsoft Store.";
-                return;
-            }
+            case UpdatePhase.UpToDate:
+            case UpdatePhase.StoreManaged:
+            case UpdatePhase.Error:
+                UpdateStatusText.Text = current.Message;
+                break;
 
-            _available = release;
-            if (release.HasUpdate)
-            {
-                string notes = string.IsNullOrWhiteSpace(release.ReleaseNotes)
-                    ? ""
-                    : Environment.NewLine + Environment.NewLine + release.ReleaseNotes.Trim();
-
-                UpdateStatusText.Text = $"Update available: v{release.LatestVersion} (you have v{version}).{notes}";
+            case UpdatePhase.Available:
+                UpdateStatusText.Text = DescribeAvailable(current);
                 InstallUpdateButton.Visibility = Visibility.Visible;
-            }
-            else
-            {
-                UpdateStatusText.Text = $"You are up to date (v{version}).";
-            }
-        }
-        catch (Exception ex)
-        {
-            UpdateStatusText.Text = $"Could not check for updates: {ex.Message}";
-        }
-        finally
-        {
-            _busy = false;
-            CheckUpdatesButton.IsEnabled = true;
+                break;
+
+            case UpdatePhase.Downloading:
+                UpdateStatusText.Text = DownloadingText(current);
+                UpdateProgress.Visibility = Visibility.Visible;
+                UpdateProgress.Value = current.Progress;
+                break;
+
+            case UpdatePhase.Verifying:
+                UpdateStatusText.Text = "Verifying the download…";
+                break;
+
+            case UpdatePhase.Installing:
+                UpdateStatusText.Text = "Installing update and restarting…";
+                break;
         }
     }
 
-    private async void OnInstallUpdateClick(object sender, RoutedEventArgs e)
+    private static string DescribeAvailable(UpdateState state)
     {
-        if (_busy || _available is null || !_available.HasUpdate || string.IsNullOrWhiteSpace(_available.DownloadUrl))
-            return;
+        string version = AppInfo.VersionString();
+        UpdateRelease release = state.Release!;
+        string notes = string.IsNullOrWhiteSpace(release.ReleaseNotes)
+            ? ""
+            : Environment.NewLine + Environment.NewLine + release.ReleaseNotes.Trim();
+        return $"Update available: v{release.LatestVersion} (you have v{version}).{notes}";
+    }
 
-        _busy = true;
-        CheckUpdatesButton.IsEnabled = false;
-        InstallUpdateButton.IsEnabled = false;
-        UpdateProgress.Visibility = Visibility.Visible;
-        UpdateProgress.Value = 0;
-        UpdateStatusText.Text = $"Downloading v{_available.LatestVersion}…";
-
-        // Stage under ProgramData (administrators + SYSTEM can write; standard users only read)
-        // so a non-elevated process of the same user cannot swap the file between download and
-        // the elevated copy.
-        string stagingDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-            "InputLocker", "updates");
-        Directory.CreateDirectory(stagingDir);
-
-        string extension = Path.GetExtension(_available.DownloadName);
-        if (string.IsNullOrEmpty(extension))
-            extension = ".exe";
-        string stamp = DateTime.Now.Ticks.ToString();
-        string downloaded = Path.Combine(stagingDir, $"InputLocker-Update-{stamp}{extension}");
-        string scriptPath = Path.Combine(stagingDir, $"InputLocker-apply-update-{stamp}.bat");
-
-        try
-        {
-            using var service = new UpdateService();
-            var progress = new Progress<double>(p => UpdateProgress.Value = p);
-            bool ok = await service.DownloadAsync(_available.DownloadUrl, downloaded, progress);
-
-            if (!ok)
-            {
-                UpdateStatusText.Text = "Could not download the update. Try again when online.";
-                return;
-            }
-
-            // Integrity gate: the downloaded bytes must match the sha256 digest GitHub's
-            // release API reported for this asset. Missing/malformed digest or a mismatch
-            // fails closed and the file is discarded.
-            string actualHash = UpdateService.ComputeFileSha256(downloaded);
-            if (!UpdateVerify.VerifyDigest(_available.Digest, actualHash))
-            {
-                try { File.Delete(downloaded); } catch (IOException) { }
-                UpdateStatusText.Text =
-                    "The downloaded update could not be verified (no valid digest, or the bytes " +
-                    "differ from the release). Discarded — download manually from the GitHub release page.";
-                return;
-            }
-
-            string targetExe = Environment.ProcessPath ?? "";
-            if (string.IsNullOrWhiteSpace(targetExe))
-            {
-                UpdateStatusText.Text = "Could not locate this executable to replace.";
-                return;
-            }
-
-            string script = UpdateApplyScript.Build(Environment.ProcessId, downloaded, targetExe, scriptPath);
-            // ASCII is what cmd.exe can read reliably regardless of the system codepage.
-            await File.WriteAllTextAsync(scriptPath, script, System.Text.Encoding.ASCII);
-
-            UpdateStatusText.Text = "Installing update and restarting…";
-            Process.Start(new ProcessStartInfo("cmd.exe", $"/c \"{scriptPath}\"")
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            });
-
-            System.Windows.Application.Current.Shutdown();
-        }
-        catch (Exception ex)
-        {
-            UpdateStatusText.Text = $"Could not install the update: {ex.Message}";
-            _busy = false;
-            CheckUpdatesButton.IsEnabled = true;
-            InstallUpdateButton.IsEnabled = true;
-        }
+    private static string DownloadingText(UpdateState state)
+    {
+        string percent = $"{Math.Round(state.Progress * 100):0}%";
+        return $"Downloading v{state.Release?.LatestVersion}… {percent}";
     }
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
