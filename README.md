@@ -23,14 +23,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.3.2/InputLocker.exe">
-    <img src="https://img.shields.io/badge/⬇️%20Download-Input%20Locker%20v0.3.2%20(exe)-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download Input Locker v0.3.2" />
+  <a href="https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.3.3/InputLocker.exe">
+    <img src="https://img.shields.io/badge/⬇️%20Download-Input%20Locker%20v0.3.3%20(exe)-0A84FF?style=for-the-badge&logo=windows&logoColor=white" alt="Download Input Locker v0.3.3" />
   </a>
-  <a href="https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.3.2/InputLocker-Windows-x64.zip">
-    <img src="https://img.shields.io/badge/📦%20Download-Portable%20Zip%20(v0.3.2)-1E293B?style=for-the-badge&logo=windows&logoColor=white" alt="Download Portable Zip v0.3.2" />
+  <a href="https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.3.3/InputLocker-Windows-x64.zip">
+    <img src="https://img.shields.io/badge/📦%20Download-Portable%20Zip%20(v0.3.3)-1E293B?style=for-the-badge&logo=windows&logoColor=white" alt="Download Portable Zip v0.3.3" />
   </a>
   <a href="https://github.com/SHARUNJOSEPH/input-locker/releases">
-    <img src="https://img.shields.io/badge/🏷️%20All%20Releases-v0.3.2-312E81?style=for-the-badge&logo=github&logoColor=white" alt="All Releases" />
+    <img src="https://img.shields.io/badge/🏷️%20All%20Releases-v0.3.3-312E81?style=for-the-badge&logo=github&logoColor=white" alt="All Releases" />
   </a>
 </p>
 
@@ -54,13 +54,13 @@ rendering engines visible and running through a non-activating, semi-transparent
 
 ## 📥 Download & Install
 
-**Latest release: [v0.3.2](https://github.com/SHARUNJOSEPH/input-locker/releases/tag/v0.3.2)**
+**Latest release: [v0.3.3](https://github.com/SHARUNJOSEPH/input-locker/releases/tag/v0.3.3)**
 
 | Package | Format | Architecture | Download |
 | :--- | :---: | :---: | :--- |
-| **Input Locker Standalone** | `.exe` (self-contained) | Windows 10 / 11 x64 | [⬇️ **`InputLocker.exe` (v0.3.2)**](https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.3.2/InputLocker.exe) |
-| **Input Locker Portable Zip** | `.zip` | Windows 10 / 11 x64 | [📦 **`InputLocker-Windows-x64.zip` (v0.3.2)**](https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.3.2/InputLocker-Windows-x64.zip) |
-| **Versioned Portable Zip** | `.zip` | Windows 10 / 11 x64 | [📦 **`InputLocker-v0.3.2-Windows-x64.zip`**](https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.3.2/InputLocker-v0.3.2-Windows-x64.zip) |
+| **Input Locker Standalone** | `.exe` (self-contained) | Windows 10 / 11 x64 | [⬇️ **`InputLocker.exe` (v0.3.3)**](https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.3.3/InputLocker.exe) |
+| **Input Locker Portable Zip** | `.zip` | Windows 10 / 11 x64 | [📦 **`InputLocker-Windows-x64.zip` (v0.3.3)**](https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.3.3/InputLocker-Windows-x64.zip) |
+| **Versioned Portable Zip** | `.zip` | Windows 10 / 11 x64 | [📦 **`InputLocker-v0.3.3-Windows-x64.zip`**](https://github.com/SHARUNJOSEPH/input-locker/releases/download/v0.3.3/InputLocker-v0.3.3-Windows-x64.zip) |
 | **All versions & release notes** | Web | Any browser | [🏷️ **Browse all releases**](https://github.com/SHARUNJOSEPH/input-locker/releases) |
 
 **No runtime is required** — the exe is self-contained (.NET 8 bundled). Windows shows
@@ -167,7 +167,7 @@ Prerequisites: .NET 8 SDK, Windows 10/11 x64.
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
 # Optionally stamp a version
-.\build.ps1 -Version 0.3.2
+.\build.ps1 -Version 0.3.3
 
 # Run the unit tests
 dotnet test tests/InputLocker.Core.Tests -c Release
