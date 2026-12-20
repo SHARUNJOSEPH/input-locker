@@ -3,8 +3,11 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="About Input Locker"
         Width="520"
+        MinWidth="420"
+        MaxWidth="720"
         SizeToContent="Height"
-        ResizeMode="NoResize"
+        MaxHeight="820"
+        ResizeMode="CanResize"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
         Background="#0B0F19"
@@ -67,8 +70,10 @@
         </Style>
     </Window.Resources>
 
-    <Border Padding="22,20">
-        <StackPanel>
+    <!-- Scrollable so long release notes cannot push the window off short screens. -->
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <Border Padding="22,20">
+            <StackPanel>
             <!-- Header -->
             <Image x:Name="LogoImage"
                    Height="56"
@@ -280,5 +285,6 @@
                         Click="OnCloseClick"/>
             </Grid>
         </StackPanel>
-    </Border>
+        </Border>
+    </ScrollViewer>
 </Window>
