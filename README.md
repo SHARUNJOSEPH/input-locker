@@ -98,7 +98,7 @@ low-level hooks and disable the touchpad). The app starts in the system tray.
 
 - **Anonymous, opt-out analytics**: one Aptabase event on launch (`app_installed` once,
   `app_started` each launch) with only app version, install channel and OS/CPU family.
-  Toggle off in **Settings → Behavior**. No keystrokes, passwords, device IDs or personal
+  Toggle off in **Settings → “!” (About) → Preferences**. No keystrokes, passwords, device IDs or personal
   data are ever sent.
 - **No keystroke logging**: input is evaluated in memory only for the unlock hotkey /
   prompt.

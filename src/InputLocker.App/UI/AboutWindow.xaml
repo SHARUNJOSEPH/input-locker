@@ -264,6 +264,31 @@
                 </StackPanel>
             </Border>
 
+            <!-- Preferences / privacy / update run level: lives here rather than in the main
+                 Settings window so Settings stays focused on lock behaviour. -->
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="PREFERENCES" Style="{StaticResource SectionTitle}"/>
+                    <CheckBox x:Name="TelemetryCheck"
+                              Content="Send anonymous usage analytics (offline-safe, no personal data)"
+                              Foreground="#F8FAFC"
+                              Margin="0,4,0,4"
+                              Checked="OnAboutPreferenceChanged"
+                              Unchecked="OnAboutPreferenceChanged"/>
+                    <CheckBox x:Name="AutoCheckUpdatesCheck"
+                              Content="Check for updates on launch (offline-safe)"
+                              Foreground="#F8FAFC"
+                              Margin="0,4,0,0"
+                              Checked="OnAboutPreferenceChanged"
+                              Unchecked="OnAboutPreferenceChanged"/>
+                    <TextBlock Text="Analytics are anonymous and never include keystrokes, passwords or machine identifiers."
+                               TextWrapping="Wrap"
+                               Foreground="{StaticResource TextSubtle}"
+                               FontSize="11"
+                               Margin="0,8,0,0"/>
+                </StackPanel>
+            </Border>
+
             <!-- Open source notice + footer -->
             <TextBlock x:Name="OpenSourceNoticeText"
                        TextWrapping="Wrap"
